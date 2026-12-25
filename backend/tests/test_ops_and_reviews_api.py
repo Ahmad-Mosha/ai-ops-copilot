@@ -1,0 +1,185 @@
+from httpx import AsyncClient
+from sqlalchemy import text
+
+from app.core.database import AsyncSessionLocal
+
+
+async def test_health_check(client: AsyncClient) -> None:
+    resp = await client.get("/api/health")
+    assert resp.status_code == 200
+    assert resp.json() == {"status": "ok", "database": "connected"}
+
+
+async def test_daily_ops_summary_metrics(client: AsyncClient) -> None:
+    resp = await client.get("/api/ops/summary")
+    assert resp.status_code == 200
+    data = resp.json()
+
+    assert data["discrepancy_count"] == 22
+    assert data["delayed_orders_count"] == 18
+    assert data["low_stock_count"] == 6
+    assert data["out_of_stock_count"] == 2
+    assert data["pending_reviews_count"] == 2
+    assert data["order_volume"] >= 24
+    assert data["gross_revenue"] > 0
+    assert len(data["channel_breakdown"]) == 3
+
+
+async def test_payment_discrepancies_filtering_and_classification(client: AsyncClient) -> None:
+    resp = await client.get("/api/ops/payment-discrepancies")
+    assert resp.status_code == 200
+    items = resp.json()
+    assert len(items) == 22
+
+    counts_by_type: dict[str, int] = {}
+    for item in items:
+        dtype = item["discrepancy_type"]
+        counts_by_type[dtype] = counts_by_type.get(dtype, 0) + 1
+        assert item["order_status"] != "cancelled"
+
+    assert counts_by_type == {
+        "OVERCHARGED_DUPLICATE": 8,
+        "UNDERPAID": 7,
+        "UNPAID": 7,
+    }
+
+    noon_resp = await client.get("/api/ops/payment-discrepancies", params={"channel": "noon"})
+    assert noon_resp.status_code == 200
+    noon_items = noon_resp.json()
+    assert len(noon_items) > 0
+    assert all(row["channel"] == "noon" for row in noon_items)
+
+
+async def test_delayed_orders_and_reason_aggregation(client: AsyncClient) -> None:
+    resp = await client.get("/api/ops/delayed-orders")
+    assert resp.status_code == 200
+    body = resp.json()
+
+    assert body["total_delayed"] == 18
+    assert len(body["orders"]) == 18
+    reasons = {b["delay_reason"]: b["delayed_count"] for b in body["reason_breakdown"]}
+    assert reasons == {
+        "warehouse_stockout": 7,
+        "carrier_backlog": 5,
+        "customs_hold": 3,
+        "address_verification": 3,
+    }
+
+    severe_resp = await client.get(
+        "/api/ops/delayed-orders",
+        params={"min_hours_overdue": 20, "group_by_reason": False},
+    )
+    assert severe_resp.status_code == 200
+    severe = severe_resp.json()
+    assert severe["reason_breakdown"] == []
+    assert all(o["hours_overdue"] >= 20.0 for o in severe["orders"])
+
+
+async def test_low_stock_inventory_and_stockout_impact(client: AsyncClient) -> None:
+    resp = await client.get("/api/ops/inventory", params={"low_stock_only": True})
+    assert resp.status_code == 200
+    items = resp.json()
+    assert len(items) == 6
+
+    by_sku = {item["sku"]: item for item in items}
+    assert by_sku["SKU-ELC-001"]["is_out_of_stock"] is True
+    assert by_sku["SKU-ELC-001"]["impacted_delayed_orders"] >= 3
+    assert by_sku["SKU-HOM-002"]["is_out_of_stock"] is True
+    assert by_sku["SKU-HOM-002"]["impacted_delayed_orders"] >= 3
+
+    # Substring category match ("Beauty" -> "Beauty & Personal Care")
+    beauty_resp = await client.get(
+        "/api/ops/inventory",
+        params={"category": "Beauty", "low_stock_only": True},
+    )
+    assert beauty_resp.status_code == 200
+    beauty_items = beauty_resp.json()
+    assert len(beauty_items) == 1
+    assert beauty_items[0]["sku"] == "SKU-BTY-001"
+
+
+async def test_orders_list_and_forensics_drawer_endpoint(client: AsyncClient) -> None:
+    list_resp = await client.get("/api/ops/orders", params={"search": "#1001", "limit": 5})
+    assert list_resp.status_code == 200
+    orders = list_resp.json()
+    assert any(o["id"] == 1001 for o in orders)
+
+    detail_resp = await client.get("/api/ops/orders/1001")
+    assert detail_resp.status_code == 200
+    detail = detail_resp.json()
+    assert detail["id"] == 1001
+    assert len(detail["items"]) >= 1
+    assert len(detail["payments"]) >= 1
+
+    missing_resp = await client.get("/api/ops/orders/999999")
+    assert missing_resp.status_code == 404
+
+
+async def test_human_in_the_loop_review_lifecycle(client: AsyncClient) -> None:
+    # Pick an order without an existing proposed review (e.g. #1002)
+    target_order_id = 1002
+    created_review_ids: list[int] = []
+
+    try:
+        # 1. Propose review -> creates 'proposed' (not approved!)
+        prop_resp = await client.post(
+            "/api/reviews/propose",
+            json={
+                "order_id": target_order_id,
+                "reason": "Suspicious payment timing detected during audit.",
+            },
+        )
+        assert prop_resp.status_code == 201
+        first = prop_resp.json()
+        assert first["already_existed"] is False
+        assert first["review"]["status"] == "proposed"
+        assert first["review"]["resolved_at"] is None
+        review_id = first["review"]["id"]
+        created_review_ids.append(review_id)
+
+        # 2. Duplicate proposal for same order is idempotent (returns existing card)
+        dup_resp = await client.post(
+            "/api/reviews/propose",
+            json={
+                "order_id": target_order_id,
+                "reason": "Second duplicate proposal attempt.",
+            },
+        )
+        assert dup_resp.status_code == 201
+        second = dup_resp.json()
+        assert second["already_existed"] is True
+        assert second["review"]["id"] == review_id
+
+        # 3. Approve review -> transitions to 'approved' and sets resolved_at
+        approve_resp = await client.post(f"/api/reviews/{review_id}/approve")
+        assert approve_resp.status_code == 200
+        approved = approve_resp.json()
+        assert approved["status"] == "approved"
+        assert approved["resolved_at"] is not None
+
+        # 4. Re-approving or rejecting an already resolved review returns 409 Conflict
+        conflict_resp = await client.post(f"/api/reviews/{review_id}/reject")
+        assert conflict_resp.status_code == 409
+
+        # 5. Proposing on another order and rejecting works cleanly
+        prop2 = await client.post(
+            "/api/reviews/propose",
+            json={"order_id": 1003, "reason": "Test rejection transition."},
+        )
+        assert prop2.status_code == 201
+        review2_id = prop2.json()["review"]["id"]
+        created_review_ids.append(review2_id)
+
+        reject_resp = await client.post(f"/api/reviews/{review2_id}/reject")
+        assert reject_resp.status_code == 200
+        assert reject_resp.json()["status"] == "rejected"
+        assert reject_resp.json()["resolved_at"] is not None
+
+    finally:
+        if created_review_ids:
+            async with AsyncSessionLocal() as session:
+                async with session.begin():
+                    await session.execute(
+                        text("DELETE FROM manual_reviews WHERE id = ANY(:ids)"),
+                        {"ids": created_review_ids},
+                    )
