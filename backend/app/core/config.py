@@ -1,0 +1,43 @@
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+BACKEND_ROOT = Path(__file__).resolve().parents[2]
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=(REPO_ROOT / ".env", BACKEND_ROOT / ".env"),
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    app_env: str = Field(default="development", alias="APP_ENV")
+    database_url: str = Field(
+        default="postgresql+asyncpg://ops_admin:ops_local_dev_pw@localhost:5432/ai_ops_copilot",
+        alias="DATABASE_URL",
+    )
+
+    gemini_api_key: str = Field(default="", alias="GEMINI_API_KEY")
+    gemini_model: str = Field(default="gemini-helium", alias="GEMINI_MODEL")
+    copilot_max_steps: int = Field(default=5, ge=1, le=10, alias="COPILOT_MAX_STEPS")
+
+    db_statement_timeout_ms: int = Field(
+        default=3000, ge=500, le=30000, alias="DB_STATEMENT_TIMEOUT_MS"
+    )
+    db_read_tool_default_limit: int = Field(
+        default=50, ge=1, le=100, alias="DB_READ_TOOL_DEFAULT_LIMIT"
+    )
+    db_read_tool_max_limit: int = Field(default=100, ge=1, le=500, alias="DB_READ_TOOL_MAX_LIMIT")
+
+    cors_origins: list[str] = Field(
+        default_factory=lambda: ["http://localhost:3000"], alias="CORS_ORIGINS"
+    )
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

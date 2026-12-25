@@ -1,0 +1,51 @@
+from collections.abc import AsyncIterator
+
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import (
+    AsyncEngine,
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
+
+from app.core.config import get_settings
+
+settings = get_settings()
+
+engine: AsyncEngine = create_async_engine(
+    settings.database_url,
+    pool_pre_ping=True,
+    pool_size=10,
+    max_overflow=20,
+    echo=False,
+)
+
+AsyncSessionLocal = async_sessionmaker(
+    bind=engine,
+    class_=AsyncSession,
+    expire_on_commit=False,
+    autoflush=False,
+)
+
+
+async def get_db() -> AsyncIterator[AsyncSession]:
+    """Read-write session dependency for standard API mutations and review actions."""
+    async with AsyncSessionLocal() as session:
+        try:
+            yield session
+        except Exception:
+            await session.rollback()
+            raise
+
+
+async def get_readonly_db() -> AsyncIterator[AsyncSession]:
+    """
+    Database-enforced read-only session with transaction-scoped statement_timeout.
+    Used by all read-only AI Copilot SQL tools so queries can never mutate state or hang.
+    """
+    timeout_ms = int(settings.db_statement_timeout_ms)
+    async with AsyncSessionLocal() as session:
+        async with session.begin():
+            await session.execute(text("SET LOCAL TRANSACTION READ ONLY"))
+            await session.execute(text(f"SET LOCAL statement_timeout = '{timeout_ms}ms'"))
+            yield session
