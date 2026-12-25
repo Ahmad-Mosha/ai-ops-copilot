@@ -1,8 +1,10 @@
+import json
 from functools import lru_cache
 from pathlib import Path
+from typing import Annotated, Any
 
-from pydantic import Field
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import Field, field_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 BACKEND_ROOT = Path(__file__).resolve().parents[2]
@@ -37,9 +39,25 @@ class Settings(BaseSettings):
     )
     db_read_tool_max_limit: int = Field(default=100, ge=1, le=500, alias="DB_READ_TOOL_MAX_LIMIT")
 
-    cors_origins: list[str] = Field(
-        default_factory=lambda: ["http://localhost:3000"], alias="CORS_ORIGINS"
+    cors_origins: Annotated[list[str], NoDecode] = Field(
+        default_factory=lambda: ["http://localhost:3000", "http://127.0.0.1:3000"],
+        alias="CORS_ORIGINS",
     )
+
+    @field_validator("cors_origins", mode="before")
+    @classmethod
+    def parse_cors_origins(cls, value: Any) -> list[str]:
+        if isinstance(value, list):
+            return [str(item).strip() for item in value if str(item).strip()]
+        if isinstance(value, str):
+            raw = value.strip()
+            if not raw:
+                return ["http://localhost:3000", "http://127.0.0.1:3000"]
+            if raw.startswith("["):
+                parsed = json.loads(raw)
+                return [str(item).strip() for item in parsed if str(item).strip()]
+            return [item.strip() for item in raw.split(",") if item.strip()]
+        return ["http://localhost:3000", "http://127.0.0.1:3000"]
 
 
 @lru_cache
