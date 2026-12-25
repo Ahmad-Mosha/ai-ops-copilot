@@ -31,6 +31,22 @@ class DailyOpsSummary(BaseModel):
     channel_breakdown: list[ChannelBreakdownItem]
 
 
+class DailyTrendPoint(BaseModel):
+    day: date
+    order_count: int
+    revenue: Money
+    captured_revenue: Money
+    noon_revenue: Money
+    amazon_revenue: Money
+    website_revenue: Money
+    discrepancy_count: int
+
+
+class DailyTrendsResult(BaseModel):
+    days: int
+    points: list[DailyTrendPoint]
+
+
 class PaymentDiscrepancyItem(BaseModel):
     order_id: int
     channel: ChannelType

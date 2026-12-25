@@ -398,13 +398,13 @@ async def seed_database() -> None:
                         ["pending", "processing", "shipped", "delivered"],
                         weights=[15, 45, 25, 15],
                     )[0]
-                    sla_deadline = now + timedelta(hours=rng.randint(6, 36))
+                    sla_deadline = now + timedelta(hours=rng.randint(48, 96))
                 else:
                     status = rng.choices(["delivered", "shipped"], weights=[88, 12])[0]
                     sla_deadline = (
                         created_at + timedelta(hours=36)
                         if status == "delivered"
-                        else now + timedelta(hours=rng.randint(5, 24))
+                        else now + timedelta(hours=rng.randint(48, 96))
                     )
 
                 # Healthy in-flight orders use prepaid card; delivered orders mix card & settled COD
@@ -466,7 +466,7 @@ async def seed_database() -> None:
                 items, total_amount = _pick_items(rng, inventory_pairs)
                 status = "processing" if is_today else rng.choice(["shipped", "delivered"])
                 sla_deadline = (
-                    now + timedelta(hours=18)
+                    now + timedelta(hours=72)
                     if status != "delivered"
                     else created_at + timedelta(hours=36)
                 )
@@ -528,7 +528,7 @@ async def seed_database() -> None:
                     total_amount=total_amount,
                     status=status,
                     delay_reason=None,
-                    sla_deadline=now + timedelta(hours=14),
+                    sla_deadline=now + timedelta(hours=72),
                     created_at=created_at,
                     items=items,
                     payments=[
@@ -589,7 +589,7 @@ async def seed_database() -> None:
                     total_amount=total_amount,
                     status=status,
                     delay_reason=None,
-                    sla_deadline=now + timedelta(hours=10)
+                    sla_deadline=now + timedelta(hours=72)
                     if status != "delivered"
                     else created_at + timedelta(hours=24),
                     created_at=created_at,

@@ -25,6 +25,32 @@ async def test_daily_ops_summary_metrics(client: AsyncClient) -> None:
     assert len(data["channel_breakdown"]) == 3
 
 
+async def test_daily_trends_are_zero_filled_and_consistent(client: AsyncClient) -> None:
+    resp = await client.get("/api/ops/trends", params={"days": 14})
+    assert resp.status_code == 200
+    body = resp.json()
+    points = body["points"]
+
+    assert body["days"] == 14
+    assert len(points) == 14
+    assert points == sorted(points, key=lambda p: p["day"])
+    assert sum(p["order_count"] for p in points) <= 178  # 184 seeded - 6 cancelled
+
+    # Channel split must add up to the daily total
+    for p in points:
+        split = p["noon_revenue"] + p["amazon_revenue"] + p["website_revenue"]
+        assert abs(split - p["revenue"]) < 0.01
+
+    # Today's point must agree with the summary endpoint (single source of truth)
+    summary = (await client.get("/api/ops/summary")).json()
+    assert points[-1]["day"] == summary["target_date"]
+    assert points[-1]["order_count"] == summary["order_volume"]
+    assert points[-1]["discrepancy_count"] == summary["today_discrepancy_count"]
+
+    bad = await client.get("/api/ops/trends", params={"days": 3})
+    assert bad.status_code == 422
+
+
 async def test_payment_discrepancies_filtering_and_classification(client: AsyncClient) -> None:
     resp = await client.get("/api/ops/payment-discrepancies")
     assert resp.status_code == 200

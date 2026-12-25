@@ -1,7 +1,7 @@
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 
-from sqlalchemy import Boolean, DateTime, Float, Integer, Text, bindparam, text
+from sqlalchemy import Boolean, Date, DateTime, Float, Integer, Text, bindparam, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
@@ -10,6 +10,8 @@ from app.models import ORDER_CHANNELS
 from app.schemas.ops import (
     ChannelBreakdownItem,
     DailyOpsSummary,
+    DailyTrendPoint,
+    DailyTrendsResult,
     DelayedOrderItem,
     DelayedOrdersResult,
     DelayReasonBucket,
@@ -170,6 +172,96 @@ async def fetch_daily_ops_summary(
         out_of_stock_count=int(kpi_row["out_of_stock_count"]),
         pending_reviews_count=int(kpi_row["pending_reviews_count"]),
         channel_breakdown=breakdown,
+    )
+
+
+async def fetch_daily_trends(
+    session: AsyncSession,
+    days: int = 14,
+) -> DailyTrendsResult:
+    """
+    Zero-filled daily series (UTC) for the last `days` days, excluding cancelled orders.
+    `generate_series` guarantees one row per day even when a day has no orders,
+    so charts never silently skip dates.
+    """
+    window = max(1, min(int(days), 90))
+    today = datetime.now(UTC).date()
+    since = datetime.combine(today - timedelta(days=window - 1), time.min, tzinfo=UTC)
+
+    stmt = text(
+        """
+        WITH days AS (
+            SELECT generate_series(
+                CAST(:today AS date) - (:window - 1),
+                CAST(:today AS date),
+                interval '1 day'
+            )::date AS day
+        ),
+        payment_rollup AS (
+            SELECT
+                order_id,
+                COALESCE(SUM(amount) FILTER (WHERE status = 'captured'), 0::numeric(10, 2))
+                    AS captured_amount
+            FROM payments
+            GROUP BY order_id
+        ),
+        window_orders AS (
+            SELECT
+                (o.created_at AT TIME ZONE 'UTC')::date AS day,
+                o.channel,
+                o.total_amount,
+                COALESCE(pr.captured_amount, 0::numeric(10, 2)) AS captured_amount
+            FROM orders o
+            LEFT JOIN payment_rollup pr ON pr.order_id = o.id
+            WHERE o.created_at >= :since
+              AND o.status != 'cancelled'
+        )
+        SELECT
+            d.day,
+            COUNT(wo.day) AS order_count,
+            COALESCE(SUM(wo.total_amount), 0::numeric(10, 2)) AS revenue,
+            COALESCE(SUM(wo.captured_amount), 0::numeric(10, 2)) AS captured_revenue,
+            COALESCE(SUM(wo.total_amount) FILTER (WHERE wo.channel = 'noon'), 0::numeric(10, 2))
+                AS noon_revenue,
+            COALESCE(SUM(wo.total_amount) FILTER (WHERE wo.channel = 'amazon'), 0::numeric(10, 2))
+                AS amazon_revenue,
+            COALESCE(
+                SUM(wo.total_amount) FILTER (WHERE wo.channel = 'website'), 0::numeric(10, 2)
+            ) AS website_revenue,
+            COUNT(wo.day) FILTER (WHERE wo.captured_amount != wo.total_amount)
+                AS discrepancy_count
+        FROM days d
+        LEFT JOIN window_orders wo ON wo.day = d.day
+        GROUP BY d.day
+        ORDER BY d.day ASC
+        """
+    ).bindparams(
+        bindparam("today", type_=Date),
+        bindparam("window", type_=Integer),
+        bindparam("since", type_=DateTime(timezone=True)),
+    )
+
+    rows = (
+        (await session.execute(stmt, {"today": today, "window": window, "since": since}))
+        .mappings()
+        .all()
+    )
+
+    return DailyTrendsResult(
+        days=window,
+        points=[
+            DailyTrendPoint(
+                day=row["day"],
+                order_count=int(row["order_count"]),
+                revenue=Decimal(row["revenue"]),
+                captured_revenue=Decimal(row["captured_revenue"]),
+                noon_revenue=Decimal(row["noon_revenue"]),
+                amazon_revenue=Decimal(row["amazon_revenue"]),
+                website_revenue=Decimal(row["website_revenue"]),
+                discrepancy_count=int(row["discrepancy_count"]),
+            )
+            for row in rows
+        ],
     )
 
 

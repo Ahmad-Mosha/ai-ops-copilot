@@ -8,6 +8,7 @@ from app.core.database import get_readonly_db
 from app.schemas.ops import (
     ChannelType,
     DailyOpsSummary,
+    DailyTrendsResult,
     DelayedOrdersResult,
     LowStockItem,
     OrderForensicsDetail,
@@ -17,6 +18,7 @@ from app.schemas.ops import (
 )
 from app.services.ops_queries import (
     fetch_daily_ops_summary,
+    fetch_daily_trends,
     fetch_delayed_orders,
     fetch_low_stock_items,
     fetch_order_forensics,
@@ -35,6 +37,14 @@ async def get_ops_summary(
     target_date: Annotated[date | None, Query(alias="date")] = None,
 ) -> DailyOpsSummary:
     return await fetch_daily_ops_summary(session, target_date=target_date)
+
+
+@router.get("/trends", response_model=DailyTrendsResult)
+async def get_trends(
+    session: ReadOnlyDB,
+    days: Annotated[int, Query(ge=7, le=90)] = 14,
+) -> DailyTrendsResult:
+    return await fetch_daily_trends(session, days=days)
 
 
 @router.get("/orders", response_model=list[OrderSummaryItem])
