@@ -1,130 +1,114 @@
 @import "tailwindcss";
 
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
 :root {
   color-scheme: light dark;
 
-  &:has(> head > meta[name="color-scheme"][content="dark"]),
-  &[data-theme="dark"] {
-    color-scheme: dark;
-  }
-
-  &:has(> head > meta[name="color-scheme"][content="light"]),
   &[data-theme="light"] {
     color-scheme: light;
+    --bg-shell: #f4f4f6;
+    --bg-sidebar: #fbfbfc;
+    --bg-canvas: #f4f4f6;
+    --bg-surface: #ffffff;
+    --bg-elevated: #ffffff;
+    --bg-subtle: #f4f4f5;
+    --bg-hover: #ededf0;
+    --bg-active: #e4e4e7;
+
+    --fg-primary: #09090b;
+    --fg-secondary: #52525b;
+    --fg-muted: #71717a;
+    --fg-faint: #a1a1aa;
+
+    --border-hairline: #e4e4e7;
+    --border-strong: #d4d4d8;
+    --border-focus: #18181b;
+
+    --invert-bg: #18181b;
+    --invert-fg: #fafafa;
+
+    --chart-primary: #18181b;
+    --chart-secondary: #71717a;
+    --chart-tertiary: #d4d4d8;
+    --chart-grid: #e4e4e7;
+
+    --card-shadow: 0 1px 2px 0 rgba(9, 9, 11, 0.04);
+    --scrollbar-track: transparent;
+    --scrollbar-thumb: #d4d4d8;
   }
 
-  /* Fallback tokens before light-dark() */
-  --bg-canvas: #fafafa;
-  --bg-surface: #ffffff;
-  --bg-elevated: #ffffff;
-  --bg-subtle: #f4f4f5;
-  --bg-hover: #ececef;
-  --bg-active: #e4e4e7;
-
-  --fg-primary: #09090b;
-  --fg-secondary: #3f3f46;
-  --fg-muted: #71717a;
-  --fg-faint: #a1a1aa;
-
-  --border-hairline: #e4e4e7;
-  --border-strong: #d4d4d8;
-  --border-focus: #09090b;
-
-  --invert-bg: #09090b;
-  --invert-fg: #ffffff;
-
-  --status-critical: #dc2626;
-  --status-critical-bg: rgba(220, 38, 38, 0.07);
-  --status-critical-border: rgba(220, 38, 38, 0.25);
-
-  --status-warning: #d97706;
-  --status-warning-bg: rgba(217, 119, 6, 0.08);
-  --status-warning-border: rgba(217, 119, 6, 0.26);
-
-  --status-ok: #059669;
-  --status-ok-bg: rgba(5, 150, 105, 0.08);
-  --status-ok-border: rgba(5, 150, 105, 0.25);
-
-  --scrollbar-track: #f4f4f5;
-  --scrollbar-thumb: #a1a1aa;
-
-  @media (prefers-color-scheme: dark) {
+  &[data-theme="dark"] {
+    color-scheme: dark;
+    --bg-shell: #09090b;
+    --bg-sidebar: #0b0b0e;
     --bg-canvas: #09090b;
-    --bg-surface: #0f0f12;
-    --bg-elevated: #141418;
-    --bg-subtle: #17171c;
-    --bg-hover: #1e1e25;
-    --bg-active: #272730;
+    --bg-surface: #121215;
+    --bg-elevated: #17171b;
+    --bg-subtle: #1a1a1f;
+    --bg-hover: #222228;
+    --bg-active: #2a2a32;
 
     --fg-primary: #fafafa;
     --fg-secondary: #a1a1aa;
     --fg-muted: #71717a;
     --fg-faint: #52525b;
 
-    --border-hairline: #222228;
-    --border-strong: #33333d;
-    --border-focus: #fafafa;
+    --border-hairline: #232329;
+    --border-strong: #32323b;
+    --border-focus: #e4e4e7;
 
     --invert-bg: #fafafa;
     --invert-fg: #09090b;
 
-    --status-critical: #ef4444;
-    --status-critical-bg: rgba(239, 68, 68, 0.11);
-    --status-critical-border: rgba(239, 68, 68, 0.28);
+    --chart-primary: #f4f4f5;
+    --chart-secondary: #71717a;
+    --chart-tertiary: #3f3f46;
+    --chart-grid: #222228;
 
-    --status-warning: #f59e0b;
-    --status-warning-bg: rgba(245, 158, 11, 0.11);
-    --status-warning-border: rgba(245, 158, 11, 0.28);
-
-    --status-ok: #10b981;
-    --status-ok-bg: rgba(16, 185, 129, 0.11);
-    --status-ok-border: rgba(16, 185, 129, 0.28);
-
-    --scrollbar-track: #0f0f12;
-    --scrollbar-thumb: #3f3f46;
+    --card-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.35);
+    --scrollbar-track: transparent;
+    --scrollbar-thumb: #32323b;
   }
 
-  @supports (color: light-dark(white, black)) {
-    --bg-canvas: light-dark(#fafafa, #09090b);
-    --bg-surface: light-dark(#ffffff, #0f0f12);
-    --bg-elevated: light-dark(#ffffff, #141418);
-    --bg-subtle: light-dark(#f4f4f5, #17171c);
-    --bg-hover: light-dark(#ececef, #1e1e25);
-    --bg-active: light-dark(#e4e4e7, #272730);
+  /* Default dark tokens before hydration */
+  --bg-shell: #09090b;
+  --bg-sidebar: #0b0b0e;
+  --bg-canvas: #09090b;
+  --bg-surface: #121215;
+  --bg-elevated: #17171b;
+  --bg-subtle: #1a1a1f;
+  --bg-hover: #222228;
+  --bg-active: #2a2a32;
 
-    --fg-primary: light-dark(#09090b, #fafafa);
-    --fg-secondary: light-dark(#3f3f46, #a1a1aa);
-    --fg-muted: light-dark(#71717a, #71717a);
-    --fg-faint: light-dark(#a1a1aa, #52525b);
+  --fg-primary: #fafafa;
+  --fg-secondary: #a1a1aa;
+  --fg-muted: #71717a;
+  --fg-faint: #52525b;
 
-    --border-hairline: light-dark(#e4e4e7, #222228);
-    --border-strong: light-dark(#d4d4d8, #33333d);
-    --border-focus: light-dark(#09090b, #fafafa);
+  --border-hairline: #232329;
+  --border-strong: #32323b;
+  --border-focus: #e4e4e7;
 
-    --invert-bg: light-dark(#09090b, #fafafa);
-    --invert-fg: light-dark(#ffffff, #09090b);
+  --invert-bg: #fafafa;
+  --invert-fg: #09090b;
 
-    --status-critical: light-dark(#dc2626, #ef4444);
-    --status-critical-bg: light-dark(rgba(220, 38, 38, 0.07), rgba(239, 68, 68, 0.11));
-    --status-critical-border: light-dark(rgba(220, 38, 38, 0.25), rgba(239, 68, 68, 0.28));
+  --chart-primary: #f4f4f5;
+  --chart-secondary: #71717a;
+  --chart-tertiary: #3f3f46;
+  --chart-grid: #222228;
 
-    --status-warning: light-dark(#d97706, #f59e0b);
-    --status-warning-bg: light-dark(rgba(217, 119, 6, 0.08), rgba(245, 158, 11, 0.11));
-    --status-warning-border: light-dark(rgba(217, 119, 6, 0.26), rgba(245, 158, 11, 0.28));
-
-    --status-ok: light-dark(#059669, #10b981);
-    --status-ok-bg: light-dark(rgba(5, 150, 105, 0.08), rgba(16, 185, 129, 0.11));
-    --status-ok-border: light-dark(rgba(5, 150, 105, 0.25), rgba(16, 185, 129, 0.28));
-
-    --scrollbar-track: light-dark(#f4f4f5, #0f0f12);
-    --scrollbar-thumb: light-dark(#a1a1aa, #3f3f46);
-  }
+  --card-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.35);
+  --scrollbar-track: transparent;
+  --scrollbar-thumb: #32323b;
 
   scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
   accent-color: var(--invert-bg);
 }
 
 @theme inline {
+  --color-shell: var(--bg-shell);
+  --color-sidebar: var(--bg-sidebar);
   --color-canvas: var(--bg-canvas);
   --color-surface: var(--bg-surface);
   --color-elevated: var(--bg-elevated);
@@ -144,78 +128,41 @@
   --color-invert: var(--invert-bg);
   --color-invert-fg: var(--invert-fg);
 
-  --color-critical: var(--status-critical);
-  --color-critical-bg: var(--status-critical-bg);
-  --color-critical-border: var(--status-critical-border);
-
-  --color-warning: var(--status-warning);
-  --color-warning-bg: var(--status-warning-bg);
-  --color-warning-border: var(--status-warning-border);
-
-  --color-ok: var(--status-ok);
-  --color-ok-bg: var(--status-ok-bg);
-  --color-ok-border: var(--status-ok-border);
-
-  --font-sans: var(--font-geist-sans), var(--font-arabic), system-ui, -apple-system, sans-serif;
-  --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-sans: var(--font-inter), var(--font-arabic), system-ui, -apple-system, sans-serif;
+  --font-mono: var(--font-jetbrains-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
 body {
-  background-color: var(--bg-canvas);
+  background-color: var(--bg-shell);
   color: var(--fg-primary);
   font-family: var(--font-sans);
-  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  -webkit-font-smoothing: antialiased;
 }
 
-::selection {
-  background-color: var(--invert-bg);
-  color: var(--invert-fg);
+button,
+[role="button"],
+select {
+  cursor: pointer;
+}
+
+.card-elevated {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  box-shadow: var(--card-shadow);
 }
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
 
-/* Accessible Tab Indicator — border on ::after so Forced Colors Mode preserves it */
-[role="tab"] {
-  position: relative;
-}
-
-[role="tab"][aria-selected="true"]::after {
-  content: "";
-  position: absolute;
-  inset: auto 0 -1px;
-  border-block-end: 2px solid var(--fg-primary);
-}
-
-/* Native <dialog> scroll containment & backdrop (Modern Web Guidance) */
+/* Native <dialog> scroll containment & soft backdrop */
 dialog:modal {
   overscroll-behavior: contain;
 }
 
 dialog::backdrop {
-  background: rgba(9, 9, 11, 0.45);
-  backdrop-filter: blur(2px);
+  background: rgba(9, 9, 11, 0.55);
+  backdrop-filter: blur(4px);
   overflow: hidden;
   overscroll-behavior: contain;
-}
-
-@supports (color: light-dark(white, black)) {
-  dialog::backdrop {
-    background: light-dark(rgba(9, 9, 11, 0.28), rgba(0, 0, 0, 0.7));
-  }
-}
-
-/* Legacy WebKit scrollbar fallback where scrollbar-color is absent */
-@supports not (scrollbar-color: auto) {
-  *::-webkit-scrollbar {
-    width: 10px;
-    height: 10px;
-  }
-  *::-webkit-scrollbar-thumb {
-    background: var(--scrollbar-thumb);
-  }
-  *::-webkit-scrollbar-track {
-    background: var(--scrollbar-track);
-  }
 }

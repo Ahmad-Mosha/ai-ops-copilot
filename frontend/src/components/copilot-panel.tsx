@@ -1,13 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import {
-  ArrowUp,
-  RotateCcw,
-  Sparkles,
-  Terminal,
-  X,
-} from "lucide-react";
+import { ArrowUp, RotateCcw, Sparkles, X } from "lucide-react";
 import type { CopilotAskResponse, ManualReviewRead } from "@/lib/types";
 import { containsArabic } from "@/lib/format";
 import { RichAnswer } from "@/components/rich-answer";
@@ -28,31 +22,31 @@ export const STARTER_PROMPTS: Array<{
   prompt: string;
 }> = [
   {
-    tag: "OVERVIEW",
+    tag: "Daily Summary",
     label: "Summarize today's operational issues",
     prompt:
       "Summarize today's operational health across all channels, including revenue, discrepancies, SLA delays, and low-stock risks.",
   },
   {
-    tag: "PAYMENTS",
+    tag: "Payments",
     label: "Which orders have payment discrepancies?",
     prompt:
       "Which orders have payment discrepancies right now? Group them by duplicate charges, underpaid, and unpaid.",
   },
   {
-    tag: "SLA + STOCK",
+    tag: "SLA & Stock",
     label: "Top reasons for delayed orders & stockout SKUs",
     prompt:
       "What are the top reasons for delayed orders right now, and which out-of-stock SKUs are impacting delayed Noon orders?",
   },
   {
-    tag: "HITL ACTION",
+    tag: "Review Action",
     label: "Flag the biggest duplicate charge for review",
     prompt:
       "Find the highest-value unreviewed duplicate card charge order and propose a manual review for it with exact figures.",
   },
   {
-    tag: "عربي",
+    tag: "العربية",
     label: "ملخص مشاكل المدفوعات والتأخير على نون",
     prompt:
       "ما هي مشاكل المدفوعات والطلبات المتأخرة على قناة نون اليوم؟",
@@ -126,18 +120,22 @@ export function CopilotPanel({
   return (
     <aside
       aria-label="AI Operations Copilot"
-      className="flex h-full w-full flex-col border-l border-hairline bg-surface"
+      className="card-elevated flex h-full w-full flex-col overflow-hidden rounded-2xl"
     >
       {/* Copilot Header */}
-      <div className="flex h-12 shrink-0 items-center justify-between border-b border-hairline px-4">
-        <div className="flex items-center gap-2">
-          <Terminal className="h-3.5 w-3.5 text-ink" />
-          <span className="text-xs font-semibold tracking-tight text-ink">
-            AI OPS COPILOT
+      <div className="flex h-14 shrink-0 items-center justify-between border-b border-hairline px-4">
+        <div className="flex items-center gap-2.5">
+          <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-invert text-invert-fg">
+            <Sparkles className="h-3.5 w-3.5" />
           </span>
-          <span className="border border-hairline bg-subtle px-1.5 py-0.2 text-[10px] font-mono text-ink-muted">
-            SQL-GROUNDED
-          </span>
+          <div>
+            <div className="text-sm font-semibold tracking-tight text-ink">
+              AI Copilot
+            </div>
+            <div className="text-[11px] text-ink-muted">
+              Grounded in live SQL tools
+            </div>
+          </div>
         </div>
 
         <div className="flex items-center gap-1.5">
@@ -146,11 +144,11 @@ export function CopilotPanel({
               type="button"
               onClick={onResetThread}
               disabled={isAsking}
-              title="Start fresh conversation thread"
-              className="flex items-center gap-1 border border-hairline bg-canvas px-2 py-1 text-[10px] font-mono text-ink-secondary transition-colors hover:border-strong hover:text-ink disabled:opacity-40"
+              title="Start new conversation"
+              className="inline-flex items-center gap-1 rounded-lg border border-hairline bg-subtle/60 px-2.5 py-1 text-xs font-medium text-ink-secondary transition-colors hover:bg-hover hover:text-ink disabled:opacity-40"
             >
               <RotateCcw className="h-3 w-3" />
-              <span>New</span>
+              <span>New chat</span>
             </button>
           )}
           {onCloseMobile && (
@@ -158,7 +156,7 @@ export function CopilotPanel({
               type="button"
               onClick={onCloseMobile}
               aria-label="Close Copilot panel"
-              className="flex h-7 w-7 items-center justify-center border border-hairline bg-canvas text-ink-secondary lg:hidden"
+              className="flex h-7 w-7 items-center justify-center rounded-lg border border-hairline text-ink-secondary hover:bg-hover lg:hidden"
             >
               <X className="h-3.5 w-3.5" />
             </button>
@@ -172,36 +170,25 @@ export function CopilotPanel({
         className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4"
       >
         {turns.length === 0 ? (
-          <div className="flex h-full flex-col justify-between gap-4">
-            <div className="border border-hairline bg-canvas p-4">
-              <div className="flex items-center gap-2 text-[11px] font-mono uppercase tracking-wider text-ink-muted">
-                <Sparkles className="h-3.5 w-3.5 text-ink" />
-                <span>Deterministic Operations Intelligence</span>
+          <div className="flex h-full flex-col justify-between gap-5">
+            <div className="rounded-xl border border-hairline bg-subtle/40 p-4">
+              <div className="text-sm font-medium text-ink">
+                Ask anything about live operations
               </div>
-              <p className="mt-2 text-xs leading-relaxed text-ink-secondary">
-                Ask operational questions in <strong className="text-ink">English</strong> or{" "}
-                <strong className="text-ink">العربية</strong>. The Copilot never touches
-                PostgreSQL directly and never estimates numbers — every answer executes
-                read-only parameterized SQL tools and surfaces full millisecond traces.
+              <p className="mt-1.5 text-xs leading-relaxed text-ink-secondary">
+                Query orders, payment variances, SLA delays, and low-stock SKUs
+                in <strong className="font-medium text-ink">English</strong> or{" "}
+                <strong className="font-medium text-ink">العربية</strong>. Every
+                figure comes from parameterized PostgreSQL queries, and review
+                proposals require your approval.
               </p>
-              <div className="mt-3 flex flex-wrap gap-1.5 font-mono text-[10px] text-ink-muted">
-                <span className="border border-hairline bg-surface px-1.5 py-0.5">
-                  READ-ONLY TX · 3000ms
-                </span>
-                <span className="border border-hairline bg-surface px-1.5 py-0.5">
-                  MAX 5 HOPS
-                </span>
-                <span className="border border-hairline bg-surface px-1.5 py-0.5">
-                  HITL APPROVALS
-                </span>
-              </div>
             </div>
 
             <div className="space-y-2">
-              <div className="text-[11px] font-mono uppercase tracking-wider text-ink-muted">
-                One-Click Operational Runbooks
+              <div className="px-0.5 text-xs font-medium text-ink-muted">
+                Suggested prompts
               </div>
-              <div className="space-y-1.5">
+              <div className="space-y-2">
                 {STARTER_PROMPTS.map((item) => {
                   const rtl = containsArabic(item.label);
                   return (
@@ -210,7 +197,7 @@ export function CopilotPanel({
                       type="button"
                       disabled={isAsking}
                       onClick={() => onSendPrompt(item.prompt)}
-                      className="group flex w-full items-center justify-between gap-2.5 border border-hairline bg-canvas px-3 py-2.5 text-left transition-colors hover:border-ink hover:bg-hover disabled:opacity-50"
+                      className="group flex w-full items-center justify-between gap-3 rounded-xl border border-hairline bg-subtle/35 px-3.5 py-2.5 text-left transition-all hover:border-strong hover:bg-hover/60 disabled:opacity-50"
                     >
                       <span
                         dir={rtl ? "rtl" : "ltr"}
@@ -218,7 +205,7 @@ export function CopilotPanel({
                       >
                         {item.label}
                       </span>
-                      <span className="shrink-0 border border-hairline bg-surface px-1.5 py-0.5 text-[10px] font-mono text-ink-muted group-hover:border-strong group-hover:text-ink">
+                      <span className="shrink-0 rounded-full border border-hairline bg-surface px-2 py-0.5 text-[10px] font-medium text-ink-muted">
                         {item.tag}
                       </span>
                     </button>
@@ -231,50 +218,50 @@ export function CopilotPanel({
           turns.map((turn) => {
             const qRtl = containsArabic(turn.question);
             return (
-              <div key={turn.id} className="space-y-2.5">
-                {/* Operator Question Bubble */}
+              <div key={turn.id} className="space-y-3">
+                {/* User Message */}
                 <div className="flex justify-end">
                   <div
                     dir={qRtl ? "rtl" : "ltr"}
-                    className="max-w-[88%] border border-ink bg-invert px-3.5 py-2.5 text-xs leading-relaxed text-invert-fg"
+                    className="max-w-[86%] rounded-2xl rounded-br-sm bg-invert px-3.5 py-2.5 text-[13px] leading-relaxed text-invert-fg shadow-2xs"
                   >
                     {turn.question}
                   </div>
                 </div>
 
-                {/* Copilot Response Card */}
+                {/* Loading State */}
                 {turn.pending && (
-                  <div className="border border-hairline bg-canvas p-3.5">
-                    <div className="flex items-center justify-between font-mono text-[11px]">
-                      <div className="flex items-center gap-2 text-ink">
-                        <span className="h-1.5 w-1.5 animate-ping rounded-full bg-ink" />
-                        <span>Executing parameterized SQL tools...</span>
+                  <div className="rounded-2xl border border-hairline bg-subtle/40 p-4">
+                    <div className="flex items-center justify-between text-xs">
+                      <div className="flex items-center gap-2 font-medium text-ink">
+                        <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-500" />
+                        <span>Running SQL queries...</span>
                       </div>
-                      <span className="tabular-nums text-ink-muted">
+                      <span className="font-mono tabular-nums text-ink-muted">
                         {elapsedSec}s
                       </span>
                     </div>
-                    <div className="mt-2.5 space-y-1.5">
-                      <div className="h-2.5 w-4/5 animate-pulse bg-subtle" />
-                      <div className="h-2.5 w-3/5 animate-pulse bg-subtle" />
+                    <div className="mt-3 space-y-2">
+                      <div className="h-2.5 w-4/5 animate-pulse rounded-full bg-subtle" />
+                      <div className="h-2.5 w-3/5 animate-pulse rounded-full bg-subtle" />
                     </div>
                   </div>
                 )}
 
                 {turn.error && (
-                  <div className="border border-critical-border bg-critical-bg p-3 text-xs font-mono text-critical">
+                  <div className="rounded-2xl border border-red-500/20 bg-red-500/10 p-3.5 text-xs text-red-600 dark:text-red-400">
                     {turn.error}
                   </div>
                 )}
 
                 {turn.response && (
-                  <div className="border border-hairline bg-surface p-3.5">
+                  <div className="rounded-2xl rounded-bl-sm border border-hairline bg-subtle/25 p-4">
                     <RichAnswer
                       content={turn.response.answer}
                       onInspectOrder={onInspectOrder}
                     />
 
-                    {/* Interactive Human-in-the-Loop Approval Cards */}
+                    {/* Human-in-the-Loop Approval Cards */}
                     {turn.response.proposed_reviews.map((proposed) => {
                       const synced =
                         liveReviewsById.get(proposed.id) ?? proposed;
@@ -289,7 +276,7 @@ export function CopilotPanel({
                       );
                     })}
 
-                    {/* Animated Collapsible SQL Tool-Execution Timeline */}
+                    {/* Collapsible SQL Query Trace */}
                     <ToolTrace
                       traces={turn.response.tool_traces}
                       totalLatencyMs={turn.response.total_latency_ms}
@@ -303,16 +290,16 @@ export function CopilotPanel({
         )}
       </div>
 
-      {/* Quick Prompt Strip when Thread Active */}
+      {/* Quick Prompt Pills when Conversation Active */}
       {turns.length > 0 && (
-        <div className="flex gap-1.5 overflow-x-auto border-t border-hairline bg-canvas px-3 py-2">
+        <div className="flex gap-1.5 overflow-x-auto border-t border-hairline px-3.5 py-2">
           {STARTER_PROMPTS.map((item) => (
             <button
               key={item.tag}
               type="button"
               disabled={isAsking}
               onClick={() => onSendPrompt(item.prompt)}
-              className="shrink-0 border border-hairline bg-surface px-2 py-1 text-[10px] font-mono text-ink-secondary transition-colors hover:border-ink hover:text-ink disabled:opacity-40"
+              className="shrink-0 rounded-full border border-hairline bg-subtle/60 px-2.5 py-1 text-[11px] font-medium text-ink-secondary transition-colors hover:border-strong hover:text-ink disabled:opacity-40"
             >
               {item.tag}
             </button>
@@ -320,12 +307,12 @@ export function CopilotPanel({
         </div>
       )}
 
-      {/* Composer */}
+      {/* Rounded Floating Composer */}
       <form
         onSubmit={handleSubmit}
-        className="shrink-0 border-t border-hairline bg-surface p-3"
+        className="shrink-0 border-t border-hairline p-3"
       >
-        <div className="flex items-end gap-2 border border-hairline bg-canvas p-2 focus-within:border-focus">
+        <div className="flex items-end gap-2 rounded-xl border border-hairline bg-subtle/50 p-2.5 transition-colors focus-within:border-strong focus-within:bg-surface">
           <textarea
             rows={2}
             value={draft}
@@ -333,15 +320,15 @@ export function CopilotPanel({
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={handleKeyDown}
             disabled={isAsking}
-            placeholder="Ask about orders, discrepancies, SLA delays, or عربي..."
+            placeholder="Ask about orders, payments, delays, or اسأل بالعربية..."
             aria-label="Ask AI Operations Copilot"
-            className="max-h-28 flex-1 resize-none bg-transparent text-xs leading-relaxed text-ink placeholder:text-ink-muted focus:outline-none disabled:opacity-50"
+            className="max-h-28 flex-1 resize-none bg-transparent text-[13px] leading-relaxed text-ink placeholder:text-ink-muted focus:outline-none disabled:opacity-50"
           />
           <button
             type="submit"
             disabled={isAsking || draft.trim().length < 2}
-            aria-label="Send operational question"
-            className="flex h-8 w-8 shrink-0 items-center justify-center border border-ink bg-invert text-invert-fg transition-opacity hover:opacity-90 disabled:opacity-30"
+            aria-label="Send message"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-invert text-invert-fg shadow-2xs transition-opacity hover:opacity-90 disabled:opacity-30"
           >
             <ArrowUp className="h-4 w-4" />
           </button>

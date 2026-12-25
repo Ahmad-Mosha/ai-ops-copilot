@@ -8,10 +8,12 @@ import {
   formatDelayReason,
   formatDiscrepancyLabel,
   formatMoney,
+  formatOrderStatus,
   formatSignedDelta,
   formatTimestamp,
 } from "@/lib/format";
 import { ChannelBadge, ReviewStatusBadge } from "@/components/command-center";
+import { cn } from "@/lib/utils";
 
 interface OrderDrawerProps {
   orderId: number | null;
@@ -42,7 +44,6 @@ export function OrderDrawer({
   const [manualReason, setManualReason] = useState("");
   const [proposing, setProposing] = useState(false);
 
-  // Sync native <dialog> showModal() / close() lifecycle
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
@@ -75,7 +76,7 @@ export function OrderDrawer({
       .catch((err: unknown) => {
         if (!cancelled) {
           setError(
-            err instanceof Error ? err.message : "Failed to load order forensics"
+            err instanceof Error ? err.message : "Failed to load order details"
           );
         }
       })
@@ -116,7 +117,10 @@ export function OrderDrawer({
     if (!activeDetail || manualReason.trim().length < 5) return;
     setProposing(true);
     try {
-      const res = await opsApi.proposeReview(activeDetail.id, manualReason.trim());
+      const res = await opsApi.proposeReview(
+        activeDetail.id,
+        manualReason.trim()
+      );
       setManualReason("");
       onReviewCreated(res.review);
     } catch (err: unknown) {
@@ -133,7 +137,7 @@ export function OrderDrawer({
   return (
     <dialog
       ref={dialogRef}
-      aria-labelledby="order-forensics-title"
+      aria-labelledby="order-inspector-title"
       onClose={handleDrawerClose}
       onPointerDown={(e) => {
         if (dialogRef.current) {
@@ -149,32 +153,33 @@ export function OrderDrawer({
           dialogRef.current.close();
         }
       }}
-      className="m-0 ml-auto h-dvh max-h-dvh w-full max-w-xl border-l border-hairline bg-surface p-0 text-ink shadow-2xl"
+      className="m-0 ml-auto h-dvh max-h-dvh w-full max-w-xl rounded-l-2xl border-l border-hairline bg-surface p-0 text-ink shadow-2xl"
     >
       <div className="flex h-full flex-col">
-        {/* Drawer Header */}
-        <div className="flex items-center justify-between border-b border-hairline px-5 py-4">
+        {/* Sheet Header */}
+        <div className="flex items-start justify-between border-b border-hairline px-6 py-5">
           <div>
-            <div className="flex items-center gap-2.5">
+            <div className="flex flex-wrap items-center gap-2">
               <h1
-                id="order-forensics-title"
-                className="text-base font-semibold font-mono tabular-nums text-ink"
+                id="order-inspector-title"
+                className="text-base font-semibold tracking-tight text-ink"
               >
-                {orderId ? `ORDER #${orderId}` : "ORDER FORENSICS"}
+                Order{" "}
+                <span className="font-mono tabular-nums">
+                  {orderId ? `#${orderId}` : ""}
+                </span>
               </h1>
               {activeDetail && <ChannelBadge channel={activeDetail.channel} />}
               {activeDetail && (
-                <span className="border border-hairline bg-subtle px-2 py-0.5 text-[10px] font-mono uppercase text-ink-secondary">
-                  {activeDetail.status}
+                <span className="rounded-full border border-hairline bg-subtle px-2.5 py-0.5 text-xs font-medium text-ink-secondary">
+                  {formatOrderStatus(activeDetail.status)}
                 </span>
               )}
             </div>
             {activeDetail && (
-              <p className="mt-1 text-xs text-ink-secondary">
+              <p className="mt-1 text-xs text-ink-muted">
                 {activeDetail.customer_name} · {activeDetail.customer_city} ·{" "}
-                <span className="font-mono text-ink-muted">
-                  {formatTimestamp(activeDetail.created_at)}
-                </span>
+                {formatTimestamp(activeDetail.created_at)}
               </p>
             )}
           </div>
@@ -184,140 +189,140 @@ export function OrderDrawer({
               <button
                 type="button"
                 onClick={() => {
+                  const id = activeDetail.id;
                   handleDrawerClose();
                   onAskCopilot(
-                    `Run a full operational check on order #${activeDetail.id} (payment reconciliation, SLA status, and whether it should be flagged for manual review).`
+                    `Run a full operational check on order #${id} (payment reconciliation, SLA status, and whether it should be flagged for manual review).`
                   );
                 }}
-                className="flex items-center gap-1.5 border border-hairline bg-subtle px-2.5 py-1.5 text-[11px] font-mono text-ink transition-colors hover:border-ink"
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-hairline bg-subtle px-3 text-xs font-medium text-ink transition-colors hover:bg-hover"
               >
-                <Sparkles className="h-3 w-3" />
-                <span>Ask AI</span>
+                <Sparkles className="h-3.5 w-3.5 text-ink-muted" />
+                <span>Ask Copilot</span>
               </button>
             )}
             <button
               type="button"
               onClick={handleDrawerClose}
-              aria-label="Close order forensics drawer"
-              className="flex h-8 w-8 items-center justify-center border border-hairline bg-surface text-ink-secondary hover:border-strong hover:text-ink"
+              aria-label="Close order inspector"
+              className="flex h-8 w-8 items-center justify-center rounded-lg border border-hairline bg-surface text-ink-secondary transition-colors hover:bg-hover hover:text-ink"
             >
               <X className="h-4 w-4" />
             </button>
           </div>
         </div>
 
-        {/* Drawer Body */}
-        <div className="flex-1 space-y-5 overflow-y-auto p-5">
+        {/* Sheet Body */}
+        <div className="flex-1 space-y-6 overflow-y-auto p-6">
           {loading && !activeDetail && (
-            <div className="space-y-3">
-              <div className="h-20 animate-pulse bg-subtle" />
-              <div className="h-32 animate-pulse bg-subtle" />
-              <div className="h-28 animate-pulse bg-subtle" />
+            <div className="space-y-4">
+              <div className="h-24 animate-pulse rounded-xl bg-subtle" />
+              <div className="h-32 animate-pulse rounded-xl bg-subtle" />
+              <div className="h-28 animate-pulse rounded-xl bg-subtle" />
             </div>
           )}
 
           {error && (
-            <div className="border border-critical-border bg-critical-bg p-3 text-xs font-mono text-critical">
+            <div className="rounded-xl border border-red-500/20 bg-red-500/10 p-3.5 text-xs text-red-600 dark:text-red-400">
               {error}
             </div>
           )}
 
-          {detail && (
+          {activeDetail && (
             <>
-              {/* 1. Financial & SLA Forensics Summary Grid */}
-              <div className="grid grid-cols-2 gap-3">
-                <div className="border border-hairline bg-canvas p-3.5">
+              {/* 1. Payment & SLA Summary Cards */}
+              <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+                <div className="rounded-xl border border-hairline bg-subtle/40 p-4">
                   <div className="flex items-center justify-between">
-                    <span className="text-[10px] font-mono uppercase tracking-wider text-ink-muted">
+                    <span className="text-xs font-medium text-ink-muted">
                       Payment Reconciliation
                     </span>
-                    {detail.discrepancy_type ? (
-                      <span className="h-1.5 w-1.5 rounded-full bg-critical" />
+                    {activeDetail.discrepancy_type ? (
+                      <span className="rounded-full bg-red-500/10 px-2 py-0.5 text-[11px] font-medium text-red-600 dark:text-red-400">
+                        {formatDiscrepancyLabel(activeDetail.discrepancy_type)}
+                      </span>
                     ) : (
-                      <span className="h-1.5 w-1.5 rounded-full bg-ok" />
+                      <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
+                        Balanced
+                      </span>
                     )}
                   </div>
-                  <div className="mt-2 space-y-1 font-mono text-xs tabular-nums">
+                  <div className="mt-3 space-y-1.5 text-xs">
                     <div className="flex justify-between text-ink-secondary">
                       <span>Order Total</span>
-                      <span>{formatMoney(detail.total_amount)}</span>
+                      <span className="font-mono tabular-nums">
+                        {formatMoney(activeDetail.total_amount)}
+                      </span>
                     </div>
                     <div className="flex justify-between text-ink">
                       <span>Captured</span>
-                      <span>{formatMoney(detail.captured_amount)}</span>
+                      <span className="font-mono tabular-nums">
+                        {formatMoney(activeDetail.captured_amount)}
+                      </span>
                     </div>
-                    <div className="flex justify-between border-t border-hairline pt-1 font-semibold">
-                      <span>Net Delta</span>
+                    <div className="flex justify-between border-t border-hairline pt-1.5 font-medium">
+                      <span>Variance</span>
                       <span
-                        className={
-                          detail.delta_amount === 0
-                            ? "text-ok"
-                            : detail.delta_amount > 0
-                              ? "text-warning"
-                              : "text-critical"
-                        }
+                        className={cn(
+                          "font-mono tabular-nums",
+                          activeDetail.delta_amount === 0
+                            ? "text-emerald-600 dark:text-emerald-400"
+                            : activeDetail.delta_amount > 0
+                              ? "text-amber-600 dark:text-amber-400"
+                              : "text-red-600 dark:text-red-400"
+                        )}
                       >
-                        {detail.delta_amount === 0
-                          ? "0.00 SAR (MATCH)"
-                          : formatSignedDelta(detail.delta_amount)}
+                        {activeDetail.delta_amount === 0
+                          ? "0.00 SAR"
+                          : formatSignedDelta(activeDetail.delta_amount)}
                       </span>
                     </div>
                   </div>
-                  {detail.discrepancy_type && (
-                    <div className="mt-2 border border-critical-border bg-critical-bg px-2 py-1 text-[10px] font-mono text-critical">
-                      {formatDiscrepancyLabel(detail.discrepancy_type)}
-                    </div>
-                  )}
                 </div>
 
-                <div className="border border-hairline bg-canvas p-3.5">
+                <div className="rounded-xl border border-hairline bg-subtle/40 p-4">
                   <div className="flex items-center justify-between">
-                    <span className="text-[10px] font-mono uppercase tracking-wider text-ink-muted">
+                    <span className="text-xs font-medium text-ink-muted">
                       Fulfillment & SLA
                     </span>
                     <span
-                      className={`h-1.5 w-1.5 rounded-full ${
-                        detail.is_overdue ? "bg-warning" : "bg-ok"
-                      }`}
-                    />
+                      className={cn(
+                        "rounded-full px-2 py-0.5 text-[11px] font-medium",
+                        activeDetail.is_overdue
+                          ? "bg-amber-500/10 text-amber-600 dark:text-amber-400"
+                          : "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+                      )}
+                    >
+                      {activeDetail.is_overdue
+                        ? `+${activeDetail.hours_overdue}h overdue`
+                        : "On schedule"}
+                    </span>
                   </div>
-                  <div className="mt-2 space-y-1 font-mono text-xs tabular-nums">
+                  <div className="mt-3 space-y-1.5 text-xs">
                     <div className="flex justify-between text-ink-secondary">
-                      <span>SLA Target</span>
-                      <span>{formatTimestamp(detail.sla_deadline)}</span>
+                      <span>SLA Deadline</span>
+                      <span>{formatTimestamp(activeDetail.sla_deadline)}</span>
                     </div>
-                    <div className="flex justify-between text-ink">
-                      <span>SLA State</span>
-                      <span
-                        className={
-                          detail.is_overdue ? "text-warning font-semibold" : "text-ok"
-                        }
-                      >
-                        {detail.is_overdue
-                          ? `+${detail.hours_overdue}h OVERDUE`
-                          : "WITHIN SLA"}
-                      </span>
-                    </div>
-                    <div className="flex justify-between border-t border-hairline pt-1 text-ink-secondary">
+                    <div className="flex justify-between border-t border-hairline pt-1.5 text-ink-secondary">
                       <span>Delay Reason</span>
-                      <span className="uppercase text-ink">
-                        {formatDelayReason(detail.delay_reason)}
+                      <span className="font-medium text-ink">
+                        {formatDelayReason(activeDetail.delay_reason)}
                       </span>
                     </div>
                   </div>
                 </div>
               </div>
 
-              {/* 2. Line Items Ledger */}
+              {/* 2. Order Line Items */}
               <section>
-                <h2 className="mb-2 text-[11px] font-mono uppercase tracking-wider text-ink-muted">
-                  Order Line Items ({detail.items.length})
+                <h2 className="mb-2.5 text-xs font-semibold text-ink">
+                  Line Items ({activeDetail.items.length})
                 </h2>
-                <div className="divide-y divide-hairline border border-hairline bg-canvas">
-                  {detail.items.map((item) => (
+                <div className="divide-y divide-hairline overflow-hidden rounded-xl border border-hairline">
+                  {activeDetail.items.map((item) => (
                     <div
                       key={item.id}
-                      className="flex items-center justify-between gap-3 px-3.5 py-2.5 text-xs"
+                      className="flex items-center justify-between gap-3 bg-surface px-4 py-3 text-xs"
                     >
                       <div>
                         <div className="flex items-center gap-2">
@@ -325,14 +330,14 @@ export function OrderDrawer({
                             {item.sku}
                           </span>
                           {item.current_stock === 0 && (
-                            <span className="border border-critical-border bg-critical-bg px-1.5 py-0.2 text-[10px] font-mono text-critical">
-                              0 IN STOCK
+                            <span className="rounded-full bg-red-500/10 px-2 py-0.5 text-[10px] font-medium text-red-600 dark:text-red-400">
+                              Out of stock
                             </span>
                           )}
                           {item.current_stock > 0 &&
                             item.current_stock <= item.reorder_level && (
-                              <span className="border border-warning-border bg-warning-bg px-1.5 py-0.2 text-[10px] font-mono text-warning">
-                                LOW ({item.current_stock})
+                              <span className="rounded-full bg-amber-500/10 px-2 py-0.5 text-[10px] font-medium text-amber-600 dark:text-amber-400">
+                                Low ({item.current_stock} left)
                               </span>
                             )}
                         </div>
@@ -341,7 +346,7 @@ export function OrderDrawer({
                         </div>
                       </div>
                       <div className="text-right font-mono tabular-nums">
-                        <div className="text-ink">
+                        <div className="font-medium text-ink">
                           {formatMoney(item.line_total)}
                         </div>
                         <div className="text-[11px] text-ink-muted">
@@ -353,43 +358,45 @@ export function OrderDrawer({
                 </div>
               </section>
 
-              {/* 3. 1-to-Many Payment Attempts Ledger */}
+              {/* 3. Payment Attempts */}
               <section>
-                <h2 className="mb-2 text-[11px] font-mono uppercase tracking-wider text-ink-muted">
-                  Payment Ledger ({detail.payments.length} Records)
+                <h2 className="mb-2.5 text-xs font-semibold text-ink">
+                  Payment Attempts ({activeDetail.payments.length})
                 </h2>
-                {detail.payments.length === 0 ? (
-                  <div className="border border-critical-border bg-critical-bg p-3 text-xs font-mono text-critical">
-                    ZERO PAYMENT RECORDS ATTACHED — Order is active without any gateway transaction.
+                {activeDetail.payments.length === 0 ? (
+                  <div className="rounded-xl border border-red-500/20 bg-red-500/10 p-3.5 text-xs text-red-600 dark:text-red-400">
+                    No payment records attached — order is active without any gateway transaction.
                   </div>
                 ) : (
-                  <div className="divide-y divide-hairline border border-hairline bg-canvas">
-                    {detail.payments.map((p) => (
+                  <div className="divide-y divide-hairline overflow-hidden rounded-xl border border-hairline">
+                    {activeDetail.payments.map((p) => (
                       <div
                         key={p.id}
-                        className="flex items-center justify-between px-3.5 py-2.5 text-xs font-mono tabular-nums"
+                        className="flex items-center justify-between bg-surface px-4 py-3 text-xs"
                       >
                         <div className="flex items-center gap-2.5">
                           <span
-                            className={`h-1.5 w-1.5 rounded-full ${
-                              p.status === "captured"
-                                ? "bg-ok"
-                                : p.status === "failed"
-                                  ? "bg-critical"
-                                  : "bg-warning"
-                            }`}
-                          />
-                          <span className="uppercase text-ink font-medium">
+                            className={cn(
+                              "rounded-full px-2.5 py-0.5 text-[11px] font-medium capitalize",
+                              p.status === "captured" &&
+                                "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400",
+                              p.status === "failed" &&
+                                "bg-red-500/10 text-red-600 dark:text-red-400",
+                              p.status !== "captured" &&
+                                p.status !== "failed" &&
+                                "bg-amber-500/10 text-amber-600 dark:text-amber-400"
+                            )}
+                          >
                             {p.status}
                           </span>
-                          <span className="border border-hairline bg-surface px-1.5 py-0.2 text-[10px] uppercase text-ink-secondary">
+                          <span className="rounded-md border border-hairline bg-subtle px-2 py-0.5 text-[11px] uppercase text-ink-secondary">
                             {p.method}
                           </span>
-                          <span className="text-[11px] text-ink-muted">
+                          <span className="text-ink-muted">
                             {formatTimestamp(p.created_at)}
                           </span>
                         </div>
-                        <span className="font-medium text-ink">
+                        <span className="font-mono font-medium tabular-nums text-ink">
                           {formatMoney(p.amount)}
                         </span>
                       </div>
@@ -398,24 +405,24 @@ export function OrderDrawer({
                 )}
               </section>
 
-              {/* 4. Manual Review History & Operator Sign-Off */}
+              {/* 4. Manual Reviews & Operator Sign-Off */}
               <section>
-                <h2 className="mb-2 text-[11px] font-mono uppercase tracking-wider text-ink-muted">
-                  Human-in-the-Loop Reviews ({detail.reviews.length})
+                <h2 className="mb-2.5 text-xs font-semibold text-ink">
+                  Manual Review History ({activeDetail.reviews.length})
                 </h2>
 
-                {detail.reviews.length > 0 && (
-                  <div className="mb-3 space-y-2">
-                    {detail.reviews.map((rev) => {
+                {activeDetail.reviews.length > 0 && (
+                  <div className="mb-3 space-y-2.5">
+                    {activeDetail.reviews.map((rev) => {
                       const busy = resolvingReviewId === rev.id;
                       return (
                         <div
                           key={rev.id}
-                          className="border border-hairline bg-canvas p-3.5 text-xs"
+                          className="rounded-xl border border-hairline bg-subtle/40 p-4 text-xs"
                         >
                           <div className="flex items-center justify-between">
-                            <span className="font-mono text-[11px] text-ink-muted">
-                              REV-{rev.id} · {formatTimestamp(rev.created_at)}
+                            <span className="text-ink-muted">
+                              {formatTimestamp(rev.created_at)}
                             </span>
                             <ReviewStatusBadge status={rev.status} />
                           </div>
@@ -427,8 +434,10 @@ export function OrderDrawer({
                               <button
                                 type="button"
                                 disabled={busy}
-                                onClick={() => onResolveReview(rev.id, "approve")}
-                                className="inline-flex items-center gap-1.5 border border-ink bg-invert px-3 py-1.5 text-[11px] font-mono font-medium text-invert-fg hover:opacity-90 disabled:opacity-50"
+                                onClick={() =>
+                                  onResolveReview(rev.id, "approve")
+                                }
+                                className="inline-flex items-center gap-1.5 rounded-lg bg-invert px-3 py-1.5 text-xs font-medium text-invert-fg shadow-2xs hover:opacity-90 disabled:opacity-50"
                               >
                                 <Check className="h-3.5 w-3.5" />
                                 Approve Review
@@ -436,8 +445,10 @@ export function OrderDrawer({
                               <button
                                 type="button"
                                 disabled={busy}
-                                onClick={() => onResolveReview(rev.id, "reject")}
-                                className="inline-flex items-center gap-1.5 border border-hairline bg-surface px-3 py-1.5 text-[11px] font-mono text-ink-secondary hover:border-strong hover:text-ink disabled:opacity-50"
+                                onClick={() =>
+                                  onResolveReview(rev.id, "reject")
+                                }
+                                className="inline-flex items-center gap-1.5 rounded-lg border border-hairline bg-surface px-3 py-1.5 text-xs font-medium text-ink-secondary hover:bg-hover hover:text-ink disabled:opacity-50"
                               >
                                 <X className="h-3.5 w-3.5" />
                                 Reject
@@ -453,16 +464,16 @@ export function OrderDrawer({
                 {!hasProposedReview && (
                   <form
                     onSubmit={handleManualPropose}
-                    className="border border-hairline bg-canvas p-3.5"
+                    className="rounded-xl border border-hairline bg-subtle/40 p-4"
                   >
                     <label
                       htmlFor="manual-review-reason"
-                      className="flex items-center gap-1.5 text-[11px] font-mono uppercase tracking-wider text-ink-muted"
+                      className="flex items-center gap-1.5 text-xs font-medium text-ink"
                     >
-                      <Flag className="h-3 w-3" />
-                      Propose New Manual Review
+                      <Flag className="h-3.5 w-3.5 text-ink-muted" />
+                      Flag for Manual Review
                     </label>
-                    <div className="mt-2 flex gap-2">
+                    <div className="mt-2.5 flex gap-2">
                       <input
                         id="manual-review-reason"
                         type="text"
@@ -471,13 +482,13 @@ export function OrderDrawer({
                         maxLength={500}
                         value={manualReason}
                         onChange={(e) => setManualReason(e.target.value)}
-                        placeholder="State discrepancy or SLA reason (min 5 chars)..."
-                        className="h-8 flex-1 border border-hairline bg-surface px-2.5 text-xs text-ink placeholder:text-ink-muted focus:border-focus focus:outline-none"
+                        placeholder="Describe payment discrepancy or SLA risk..."
+                        className="h-9 flex-1 rounded-lg border border-hairline bg-surface px-3 text-xs text-ink placeholder:text-ink-muted focus:border-focus focus:outline-none"
                       />
                       <button
                         type="submit"
                         disabled={proposing || manualReason.trim().length < 5}
-                        className="h-8 border border-ink bg-invert px-3 text-xs font-mono font-medium text-invert-fg transition-opacity hover:opacity-90 disabled:opacity-40"
+                        className="h-9 rounded-lg bg-invert px-4 text-xs font-medium text-invert-fg transition-opacity hover:opacity-90 disabled:opacity-40"
                       >
                         {proposing ? "Saving..." : "Propose"}
                       </button>

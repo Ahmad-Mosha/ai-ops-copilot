@@ -20,17 +20,19 @@ import type {
   ReviewStatusType,
 } from "@/lib/types";
 import {
-  channelMonogram,
+  formatChannelName,
   formatDelayReason,
   formatDiscrepancyLabel,
   formatMoney,
+  formatOrderStatus,
   formatRelativeAge,
   formatSignedDelta,
   formatTimestamp,
 } from "@/lib/format";
+import { cn } from "@/lib/utils";
 
 interface CommandCenterProps {
-  activeTab: ActiveTab;
+  activeTab: Exclude<ActiveTab, "overview">;
   onSelectTab: (tab: ActiveTab) => void;
   selectedChannel: ChannelType | "";
   onSelectChannel: (ch: ChannelType | "") => void;
@@ -69,6 +71,36 @@ const INVENTORY_CATEGORIES = [
   "Accessories",
 ];
 
+const VIEW_HEADERS: Record<
+  Exclude<ActiveTab, "overview">,
+  { title: string; subtitle: string }
+> = {
+  discrepancies: {
+    title: "Payment Discrepancies",
+    subtitle:
+      "Orders where captured gateway payments differ from the order total",
+  },
+  delays: {
+    title: "SLA Delayed Orders",
+    subtitle:
+      "Active in-flight orders past their promised fulfillment deadline",
+  },
+  orders: {
+    title: "Multi-Channel Orders",
+    subtitle: "Live order ledger across Noon, Amazon, and Website",
+  },
+  inventory: {
+    title: "Inventory & Stock Health",
+    subtitle:
+      "Catalog stock levels, reorder thresholds, and delayed-order impact",
+  },
+  reviews: {
+    title: "Manual Review Queue",
+    subtitle:
+      "Human-in-the-loop review proposals awaiting explicit operator approval",
+  },
+};
+
 export function CommandCenter({
   activeTab,
   onSelectTab,
@@ -97,46 +129,6 @@ export function CommandCenter({
 }: CommandCenterProps) {
   const [selectedDelayReason, setSelectedDelayReason] = useState<string>("");
 
-  const proposedReviewsCount = reviews.filter(
-    (r) => r.status === "proposed"
-  ).length;
-
-  const tabs: Array<{
-    id: ActiveTab;
-    label: string;
-    count?: number;
-    dot?: "critical" | "warning";
-  }> = [
-    {
-      id: "discrepancies",
-      label: "Discrepancies",
-      count: discrepancies.length,
-      dot: discrepancies.length > 0 ? "critical" : undefined,
-    },
-    {
-      id: "delays",
-      label: "SLA Delays",
-      count: delayedData?.total_delayed ?? 0,
-      dot: (delayedData?.total_delayed ?? 0) > 0 ? "warning" : undefined,
-    },
-    {
-      id: "orders",
-      label: "Orders",
-      count: orders.length,
-    },
-    {
-      id: "inventory",
-      label: "Inventory",
-      count: inventory.length,
-    },
-    {
-      id: "reviews",
-      label: "Review Queue",
-      count: reviews.length,
-      dot: proposedReviewsCount > 0 ? "warning" : undefined,
-    },
-  ];
-
   const filteredDelayedOrders =
     delayedData?.orders.filter(
       (o) => !selectedDelayReason || o.delay_reason === selectedDelayReason
@@ -147,318 +139,346 @@ export function CommandCenter({
     ...(delayedData?.reason_breakdown.map((b) => b.delayed_count) ?? [1])
   );
 
-  return (
-    <div className="flex min-h-0 flex-1 flex-col bg-canvas">
-      {/* Single-Row Accessible Tablist */}
-      <div className="flex items-center justify-between border-b border-hairline bg-surface px-4 sm:px-6">
-        <div
-          role="tablist"
-          aria-label="Operations Command Center views"
-          className="flex overflow-x-auto"
-        >
-          {tabs.map((tab) => {
-            const isSelected = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                id={`tab-${tab.id}`}
-                aria-selected={isSelected}
-                onClick={() => onSelectTab(tab.id)}
-                className={`flex shrink-0 items-center gap-2 px-3.5 py-3 text-xs font-medium transition-colors ${
-                  isSelected
-                    ? "text-ink"
-                    : "text-ink-muted hover:text-ink-secondary"
-                }`}
-              >
-                {tab.dot === "critical" && (
-                  <span className="h-1.5 w-1.5 rounded-full bg-critical" />
-                )}
-                {tab.dot === "warning" && (
-                  <span className="h-1.5 w-1.5 rounded-full bg-warning" />
-                )}
-                <span>{tab.label}</span>
-                {tab.count !== undefined && (
-                  <span className="border border-hairline bg-subtle px-1.5 py-0.2 text-[10px] font-mono tabular-nums text-ink-secondary">
-                    {tab.count}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </div>
-      </div>
+  const meta = VIEW_HEADERS[activeTab];
 
-      {/* Contextual Filter & Search Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-hairline bg-surface/60 px-4 py-2.5 sm:px-6">
-        {(activeTab === "discrepancies" ||
-          activeTab === "delays" ||
-          activeTab === "orders") && (
-          <div className="flex flex-wrap items-center gap-1.5">
-            {(["", "noon", "amazon", "website"] as const).map((ch) => (
-              <button
-                key={ch || "all"}
-                type="button"
-                onClick={() => onSelectChannel(ch)}
-                className={`border px-2.5 py-1 text-[11px] font-mono transition-colors ${
-                  selectedChannel === ch
-                    ? "border-ink bg-invert text-invert-fg"
-                    : "border-hairline bg-surface text-ink-secondary hover:border-strong hover:text-ink"
-                }`}
-              >
-                {ch === "" ? "All Channels" : ch}
-              </button>
-            ))}
+  return (
+    <div className="space-y-5 p-4 sm:p-6">
+      {/* Delay Root-Cause Summary Cards (when on SLA Delays view) */}
+      {activeTab === "delays" &&
+        delayedData &&
+        delayedData.reason_breakdown.length > 0 && (
+          <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
+            {delayedData.reason_breakdown.map((bucket) => {
+              const widthPct = Math.round(
+                (bucket.delayed_count / maxReasonCount) * 100
+              );
+              const active = selectedDelayReason === bucket.delay_reason;
+              return (
+                <button
+                  key={bucket.delay_reason}
+                  type="button"
+                  onClick={() =>
+                    setSelectedDelayReason(active ? "" : bucket.delay_reason)
+                  }
+                  className={cn(
+                    "card-elevated flex flex-col justify-between rounded-2xl p-4 text-left transition-all",
+                    active
+                      ? "ring-2 ring-focus"
+                      : "hover:border-strong"
+                  )}
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="text-sm font-medium text-ink">
+                      {formatDelayReason(bucket.delay_reason)}
+                    </span>
+                    <span className="rounded-full bg-amber-500/10 px-2 py-0.5 font-mono text-xs font-medium tabular-nums text-amber-600 dark:text-amber-400">
+                      {bucket.delayed_count}
+                    </span>
+                  </div>
+                  <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-subtle">
+                    <div
+                      style={{ width: `${widthPct}%` }}
+                      className="h-full rounded-full bg-ink transition-all duration-300"
+                    />
+                  </div>
+                  <div className="mt-2 flex items-center justify-between text-xs text-ink-muted">
+                    <span>
+                      {bucket.affected_channels
+                        .map((c) => formatChannelName(c))
+                        .join(", ")}
+                    </span>
+                    <span className="font-mono tabular-nums">
+                      Avg {bucket.avg_hours_overdue}h
+                    </span>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+      {/* Main Elevated Data Card */}
+      <section className="card-elevated overflow-hidden rounded-2xl">
+        {/* Card Header + Filter Bar */}
+        <div className="flex flex-col gap-4 border-b border-hairline p-5 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+          <div>
+            <h1 className="text-base font-semibold tracking-tight text-ink">
+              {meta.title}
+            </h1>
+            <p className="mt-0.5 text-xs text-ink-muted">{meta.subtitle}</p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {(activeTab === "discrepancies" ||
+              activeTab === "delays" ||
+              activeTab === "orders") && (
+              <div className="inline-flex rounded-xl border border-hairline bg-subtle p-1">
+                {(["", "noon", "amazon", "website"] as const).map((ch) => (
+                  <button
+                    key={ch || "all"}
+                    type="button"
+                    onClick={() => onSelectChannel(ch)}
+                    className={cn(
+                      "rounded-lg px-2.5 py-1 text-xs font-medium transition-colors",
+                      selectedChannel === ch
+                        ? "bg-surface text-ink shadow-2xs"
+                        : "text-ink-muted hover:text-ink"
+                    )}
+                  >
+                    {ch === "" ? "All" : formatChannelName(ch)}
+                  </button>
+                ))}
+              </div>
+            )}
 
             {activeTab === "delays" && selectedDelayReason && (
               <button
                 type="button"
                 onClick={() => setSelectedDelayReason("")}
-                className="flex items-center gap-1 border border-ink bg-subtle px-2 py-1 text-[11px] font-mono text-ink"
+                className="inline-flex items-center gap-1 rounded-lg border border-hairline bg-subtle px-2.5 py-1.5 text-xs font-medium text-ink"
               >
-                <span>reason: {selectedDelayReason}</span>
-                <X className="h-3 w-3" />
+                <span>{formatDelayReason(selectedDelayReason)}</span>
+                <X className="h-3 w-3 text-ink-muted" />
               </button>
             )}
-          </div>
-        )}
 
-        {activeTab === "orders" && (
-          <div className="flex flex-wrap items-center gap-2">
-            <select
-              aria-label="Filter orders by status"
-              value={orderStatusFilter}
-              onChange={(e) =>
-                onOrderStatusFilterChange(e.target.value as OrderStatusType | "")
-              }
-              className="h-7 border border-hairline bg-surface px-2 text-xs font-mono text-ink focus:border-focus focus:outline-none"
-            >
-              <option value="">All Statuses</option>
-              <option value="pending">pending</option>
-              <option value="processing">processing</option>
-              <option value="shipped">shipped</option>
-              <option value="delivered">delivered</option>
-              <option value="cancelled">cancelled</option>
-            </select>
+            {activeTab === "orders" && (
+              <>
+                <select
+                  aria-label="Filter orders by status"
+                  value={orderStatusFilter}
+                  onChange={(e) =>
+                    onOrderStatusFilterChange(
+                      e.target.value as OrderStatusType | ""
+                    )
+                  }
+                  className="h-8 rounded-lg border border-hairline bg-surface px-2.5 text-xs text-ink focus:border-focus focus:outline-none"
+                >
+                  <option value="">All statuses</option>
+                  <option value="pending">Pending</option>
+                  <option value="processing">Processing</option>
+                  <option value="shipped">Shipped</option>
+                  <option value="delivered">Delivered</option>
+                  <option value="cancelled">Cancelled</option>
+                </select>
 
-            <div className="relative flex items-center">
-              <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-ink-muted" />
-              <input
-                type="search"
-                value={orderSearch}
-                onChange={(e) => onOrderSearchChange(e.target.value)}
-                placeholder="Search #1042, customer, city..."
-                aria-label="Search orders by ID, customer, or city"
-                className="h-7 w-52 border border-hairline bg-surface pl-8 pr-2.5 text-xs font-mono text-ink placeholder:text-ink-muted focus:border-focus focus:outline-none sm:w-64"
-              />
-            </div>
-          </div>
-        )}
+                <div className="relative flex items-center">
+                  <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-ink-muted" />
+                  <input
+                    type="search"
+                    value={orderSearch}
+                    onChange={(e) => onOrderSearchChange(e.target.value)}
+                    placeholder="Search #1042, customer, city..."
+                    aria-label="Search orders"
+                    className="h-8 w-52 rounded-lg border border-hairline bg-surface pl-8 pr-3 text-xs text-ink placeholder:text-ink-muted focus:border-focus focus:outline-none sm:w-60"
+                  />
+                </div>
+              </>
+            )}
 
-        {activeTab === "discrepancies" && (
-          <button
-            type="button"
-            onClick={() =>
-              onAskCopilot(
-                selectedChannel
-                  ? `Analyze all payment discrepancies on ${selectedChannel} and recommend which order should be flagged first.`
-                  : "Which orders have the largest payment discrepancies right now, and can you flag the biggest duplicate charge for manual review?"
-              )
-            }
-            className="flex items-center gap-1.5 border border-hairline bg-surface px-2.5 py-1 text-[11px] font-mono text-ink-secondary transition-colors hover:border-ink hover:text-ink"
-          >
-            <Sparkles className="h-3 w-3" />
-            <span>Audit with Copilot</span>
-          </button>
-        )}
-
-        {activeTab === "delays" && (
-          <button
-            type="button"
-            onClick={() =>
-              onAskCopilot(
-                "What are the top reasons for delayed orders right now, and which low-stock SKUs are causing warehouse stockouts?"
-              )
-            }
-            className="flex items-center gap-1.5 border border-hairline bg-surface px-2.5 py-1 text-[11px] font-mono text-ink-secondary transition-colors hover:border-ink hover:text-ink"
-          >
-            <Sparkles className="h-3 w-3" />
-            <span>Trace Root Cause in Copilot</span>
-          </button>
-        )}
-
-        {activeTab === "inventory" && (
-          <div className="flex w-full flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-1.5">
+            {activeTab === "discrepancies" && (
               <button
                 type="button"
-                onClick={() => onLowStockOnlyChange(true)}
-                className={`border px-2.5 py-1 text-[11px] font-mono transition-colors ${
-                  lowStockOnly
-                    ? "border-ink bg-invert text-invert-fg"
-                    : "border-hairline bg-surface text-ink-secondary hover:border-strong"
-                }`}
+                onClick={() =>
+                  onAskCopilot(
+                    selectedChannel
+                      ? `Analyze all payment discrepancies on ${selectedChannel} and recommend which order should be flagged first.`
+                      : "Which orders have the largest payment discrepancies right now, and can you flag the biggest duplicate charge for manual review?"
+                  )
+                }
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-hairline bg-surface px-3 text-xs font-medium text-ink transition-colors hover:bg-hover"
               >
-                Low Stock (≤ Reorder)
+                <Sparkles className="h-3.5 w-3.5 text-ink-muted" />
+                <span>Audit with Copilot</span>
               </button>
+            )}
+
+            {activeTab === "delays" && (
               <button
                 type="button"
-                onClick={() => onLowStockOnlyChange(false)}
-                className={`border px-2.5 py-1 text-[11px] font-mono transition-colors ${
-                  !lowStockOnly
-                    ? "border-ink bg-invert text-invert-fg"
-                    : "border-hairline bg-surface text-ink-secondary hover:border-strong"
-                }`}
+                onClick={() =>
+                  onAskCopilot(
+                    "What are the top reasons for delayed orders right now, and which low-stock SKUs are causing warehouse stockouts?"
+                  )
+                }
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-hairline bg-surface px-3 text-xs font-medium text-ink transition-colors hover:bg-hover"
               >
-                All Catalog SKUs
+                <Sparkles className="h-3.5 w-3.5 text-ink-muted" />
+                <span>Analyze Root Cause</span>
               </button>
-            </div>
+            )}
 
-            <select
-              aria-label="Filter inventory by category"
-              value={categoryFilter}
-              onChange={(e) => onCategoryFilterChange(e.target.value)}
-              className="h-7 border border-hairline bg-surface px-2 text-xs font-mono text-ink focus:border-focus focus:outline-none"
-            >
-              {INVENTORY_CATEGORIES.map((cat) => (
-                <option key={cat || "all"} value={cat}>
-                  {cat || "All Categories"}
-                </option>
-              ))}
-            </select>
+            {activeTab === "inventory" && (
+              <>
+                <div className="inline-flex rounded-xl border border-hairline bg-subtle p-1">
+                  <button
+                    type="button"
+                    onClick={() => onLowStockOnlyChange(true)}
+                    className={cn(
+                      "rounded-lg px-2.5 py-1 text-xs font-medium transition-colors",
+                      lowStockOnly
+                        ? "bg-surface text-ink shadow-2xs"
+                        : "text-ink-muted hover:text-ink"
+                    )}
+                  >
+                    Low Stock
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onLowStockOnlyChange(false)}
+                    className={cn(
+                      "rounded-lg px-2.5 py-1 text-xs font-medium transition-colors",
+                      !lowStockOnly
+                        ? "bg-surface text-ink shadow-2xs"
+                        : "text-ink-muted hover:text-ink"
+                    )}
+                  >
+                    All SKUs
+                  </button>
+                </div>
+
+                <select
+                  aria-label="Filter inventory by category"
+                  value={categoryFilter}
+                  onChange={(e) => onCategoryFilterChange(e.target.value)}
+                  className="h-8 rounded-lg border border-hairline bg-surface px-2.5 text-xs text-ink focus:border-focus focus:outline-none"
+                >
+                  {INVENTORY_CATEGORIES.map((cat) => (
+                    <option key={cat || "all"} value={cat}>
+                      {cat || "All categories"}
+                    </option>
+                  ))}
+                </select>
+              </>
+            )}
+
+            {activeTab === "reviews" && (
+              <div className="inline-flex rounded-xl border border-hairline bg-subtle p-1">
+                {(["", "proposed", "approved", "rejected"] as const).map(
+                  (st) => (
+                    <button
+                      key={st || "all"}
+                      type="button"
+                      onClick={() => onReviewStatusFilterChange(st)}
+                      className={cn(
+                        "rounded-lg px-2.5 py-1 text-xs font-medium capitalize transition-colors",
+                        reviewStatusFilter === st
+                          ? "bg-surface text-ink shadow-2xs"
+                          : "text-ink-muted hover:text-ink"
+                      )}
+                    >
+                      {st === "" ? "All" : st}
+                    </button>
+                  )
+                )}
+              </div>
+            )}
           </div>
-        )}
+        </div>
 
-        {activeTab === "reviews" && (
-          <div className="flex flex-wrap items-center gap-1.5">
-            {(["", "proposed", "approved", "rejected"] as const).map((st) => (
-              <button
-                key={st || "all"}
-                type="button"
-                onClick={() => onReviewStatusFilterChange(st)}
-                className={`border px-2.5 py-1 text-[11px] font-mono uppercase transition-colors ${
-                  reviewStatusFilter === st
-                    ? "border-ink bg-invert text-invert-fg"
-                    : "border-hairline bg-surface text-ink-secondary hover:border-strong hover:text-ink"
-                }`}
-              >
-                {st === "" ? "All Reviews" : st}
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
-
-      {/* Tab Panel Body */}
-      <div
-        role="tabpanel"
-        aria-labelledby={`tab-${activeTab}`}
-        className="min-h-0 flex-1 overflow-auto"
-      >
         {/* =============================================================== */}
-        {/* 1. PAYMENT DISCREPANCIES VIEW                                   */}
+        {/* 1. PAYMENT DISCREPANCIES TABLE                                  */}
         {/* =============================================================== */}
         {activeTab === "discrepancies" && (
           <div
             tabIndex={0}
             role="region"
             aria-label="Payment discrepancies table"
-            className="min-w-full"
+            className="overflow-x-auto"
           >
-            <table className="w-full border-collapse text-left text-xs">
-              <thead className="sticky top-0 z-10 border-b border-hairline bg-subtle text-[11px] font-mono uppercase tracking-wider text-ink-muted">
+            <table className="w-full border-collapse text-left text-sm">
+              <thead className="border-b border-hairline bg-subtle/40 text-xs text-ink-muted">
                 <tr>
-                  <th className="px-4 py-2.5 font-medium sm:px-6">Order</th>
-                  <th className="px-3 py-2.5 font-medium">Channel</th>
-                  <th className="px-3 py-2.5 font-medium">Customer</th>
-                  <th className="px-3 py-2.5 font-medium text-right">Order Total</th>
-                  <th className="px-3 py-2.5 font-medium text-right">Captured</th>
-                  <th className="px-3 py-2.5 font-medium text-right">Net Delta</th>
-                  <th className="px-3 py-2.5 font-medium">Anomaly</th>
-                  <th className="px-4 py-2.5 font-medium text-right sm:px-6">
-                    Action
+                  <th className="px-6 py-3 font-medium">Order</th>
+                  <th className="px-4 py-3 font-medium">Channel</th>
+                  <th className="px-4 py-3 font-medium">Customer</th>
+                  <th className="px-4 py-3 font-medium text-right">
+                    Order Total
                   </th>
+                  <th className="px-4 py-3 font-medium text-right">Captured</th>
+                  <th className="px-4 py-3 font-medium text-right">Variance</th>
+                  <th className="px-4 py-3 font-medium">Issue</th>
+                  <th className="px-6 py-3 font-medium text-right">Action</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-hairline bg-surface">
+              <tbody className="divide-y divide-hairline text-[13px]">
                 {discrepancies.length === 0 && !loading && (
                   <tr>
                     <td
                       colSpan={8}
-                      className="px-6 py-12 text-center text-xs font-mono text-ink-muted"
+                      className="px-6 py-12 text-center text-sm text-ink-muted"
                     >
-                      No payment discrepancies match the active filter.
+                      No payment discrepancies match the selected filter.
                     </td>
                   </tr>
                 )}
                 {discrepancies.map((item) => (
                   <tr
                     key={item.order_id}
-                    className="group transition-colors hover:bg-hover/60"
+                    className="transition-colors hover:bg-hover/40"
                   >
-                    <td className="px-4 py-3 font-mono sm:px-6">
+                    <td className="px-6 py-3.5">
                       <OrderChip
                         orderId={item.order_id}
                         onClick={() => onInspectOrder(item.order_id)}
                       />
                     </td>
-                    <td className="px-3 py-3">
+                    <td className="px-4 py-3.5">
                       <ChannelBadge channel={item.channel} />
                     </td>
-                    <td className="px-3 py-3">
+                    <td className="px-4 py-3.5">
                       <div className="font-medium text-ink">
                         {item.customer_name}
                       </div>
-                      <div className="text-[11px] text-ink-muted">
-                        {item.customer_city} · {item.order_status}
+                      <div className="text-xs text-ink-muted">
+                        {item.customer_city} ·{" "}
+                        {formatOrderStatus(item.order_status)}
                       </div>
                     </td>
-                    <td className="px-3 py-3 text-right font-mono tabular-nums text-ink-secondary">
+                    <td className="px-4 py-3.5 text-right font-mono text-xs tabular-nums text-ink-secondary">
                       {formatMoney(item.order_total)}
                     </td>
-                    <td className="px-3 py-3 text-right font-mono tabular-nums text-ink">
-                      {formatMoney(item.captured_amount)}
-                      <div className="text-[10px] text-ink-muted">
+                    <td className="px-4 py-3.5 text-right">
+                      <div className="font-mono text-xs tabular-nums text-ink">
+                        {formatMoney(item.captured_amount)}
+                      </div>
+                      <div className="text-[11px] text-ink-muted">
                         {item.captured_payments_count} captured
                         {item.failed_payments_count > 0
-                          ? ` · ${item.failed_payments_count} failed`
+                          ? `, ${item.failed_payments_count} failed`
                           : ""}
                       </div>
                     </td>
                     <td
-                      className={`px-3 py-3 text-right font-mono font-medium tabular-nums ${
-                        item.delta_amount > 0 ? "text-warning" : "text-critical"
-                      }`}
+                      className={cn(
+                        "px-4 py-3.5 text-right font-mono text-xs font-medium tabular-nums",
+                        item.delta_amount > 0
+                          ? "text-amber-600 dark:text-amber-400"
+                          : "text-red-600 dark:text-red-400"
+                      )}
                     >
                       {formatSignedDelta(item.delta_amount)}
                     </td>
-                    <td className="px-3 py-3">
+                    <td className="px-4 py-3.5">
                       <span
-                        className={`inline-flex items-center gap-1.5 border px-2 py-0.5 text-[10px] font-mono ${
+                        className={cn(
+                          "inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium",
                           item.discrepancy_type === "OVERCHARGED_DUPLICATE"
-                            ? "border-warning-border bg-warning-bg text-warning"
-                            : "border-critical-border bg-critical-bg text-critical"
-                        }`}
+                            ? "bg-amber-500/10 text-amber-600 dark:text-amber-400"
+                            : "bg-red-500/10 text-red-600 dark:text-red-400"
+                        )}
                       >
-                        <span
-                          className={`h-1.5 w-1.5 rounded-full ${
-                            item.discrepancy_type === "OVERCHARGED_DUPLICATE"
-                              ? "bg-warning"
-                              : "bg-critical"
-                          }`}
-                        />
                         {formatDiscrepancyLabel(item.discrepancy_type)}
                       </span>
                     </td>
-                    <td className="px-4 py-3 text-right sm:px-6">
+                    <td className="px-6 py-3.5 text-right">
                       {item.has_active_review ? (
                         <button
                           type="button"
                           onClick={() => onSelectTab("reviews")}
-                          className="border border-hairline bg-subtle px-2 py-1 text-[10px] font-mono text-ink-secondary hover:border-strong hover:text-ink"
+                          className="rounded-lg border border-hairline bg-subtle px-2.5 py-1 text-xs font-medium text-ink-secondary transition-colors hover:text-ink"
                         >
-                          IN REVIEW
+                          In review
                         </button>
                       ) : (
                         <button
@@ -468,9 +488,9 @@ export function CommandCenter({
                               `Inspect order #${item.order_id} (${item.discrepancy_type} on ${item.channel}) and propose a manual review with the exact payment discrepancy figures.`
                             )
                           }
-                          className="border border-hairline bg-surface px-2 py-1 text-[10px] font-mono text-ink transition-colors hover:border-ink hover:bg-invert hover:text-invert-fg"
+                          className="rounded-lg border border-hairline bg-surface px-2.5 py-1 text-xs font-medium text-ink transition-colors hover:bg-hover"
                         >
-                          FLAG VIA AI ↗
+                          Flag with AI
                         </button>
                       )}
                     </td>
@@ -482,187 +502,126 @@ export function CommandCenter({
         )}
 
         {/* =============================================================== */}
-        {/* 2. SLA DELAYS VIEW + MONOCHROME REASON BAR BREAKDOWN            */}
+        {/* 2. SLA DELAYED ORDERS TABLE                                     */}
         {/* =============================================================== */}
         {activeTab === "delays" && (
-          <div>
-            {delayedData && delayedData.reason_breakdown.length > 0 && (
-              <div className="border-b border-hairline bg-surface p-4 sm:px-6">
-                <div className="mb-3 flex items-center justify-between">
-                  <span className="text-[11px] font-mono uppercase tracking-wider text-ink-muted">
-                    Root-Cause Distribution ({delayedData.total_delayed} SLA Breaches)
-                  </span>
-                  <span className="text-[11px] font-mono text-ink-muted">
-                    Click a reason to filter rows
-                  </span>
-                </div>
-                <div className="grid gap-2.5 sm:grid-cols-2">
-                  {delayedData.reason_breakdown.map((bucket) => {
-                    const widthPct = Math.round(
-                      (bucket.delayed_count / maxReasonCount) * 100
-                    );
-                    const active = selectedDelayReason === bucket.delay_reason;
-                    return (
-                      <button
-                        key={bucket.delay_reason}
-                        type="button"
-                        onClick={() =>
-                          setSelectedDelayReason(
-                            active ? "" : bucket.delay_reason
-                          )
-                        }
-                        className={`flex flex-col gap-1.5 border p-3 text-left transition-colors ${
-                          active
-                            ? "border-ink bg-subtle"
-                            : "border-hairline bg-canvas hover:border-strong"
-                        }`}
-                      >
-                        <div className="flex items-center justify-between text-xs font-mono">
-                          <span className="font-medium uppercase text-ink">
-                            {formatDelayReason(bucket.delay_reason)}
-                          </span>
-                          <span className="tabular-nums text-ink-secondary">
-                            {bucket.delayed_count} orders · avg{" "}
-                            {bucket.avg_hours_overdue}h
-                          </span>
-                        </div>
-                        <div className="h-1.5 w-full bg-subtle">
-                          <div
-                            style={{ width: `${widthPct}%` }}
-                            className="h-full bg-ink transition-all duration-300"
-                          />
-                        </div>
-                        <div className="flex items-center justify-between text-[10px] font-mono text-ink-muted">
-                          <span>
-                            Channels: {bucket.affected_channels.join(", ")}
-                          </span>
-                          <span>Max {bucket.max_hours_overdue}h overdue</span>
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-
-            <div
-              tabIndex={0}
-              role="region"
-              aria-label="SLA delayed orders table"
-            >
-              <table className="w-full border-collapse text-left text-xs">
-                <thead className="sticky top-0 z-10 border-b border-hairline bg-subtle text-[11px] font-mono uppercase tracking-wider text-ink-muted">
+          <div
+            tabIndex={0}
+            role="region"
+            aria-label="SLA delayed orders table"
+            className="overflow-x-auto"
+          >
+            <table className="w-full border-collapse text-left text-sm">
+              <thead className="border-b border-hairline bg-subtle/40 text-xs text-ink-muted">
+                <tr>
+                  <th className="px-6 py-3 font-medium">Order</th>
+                  <th className="px-4 py-3 font-medium">Channel</th>
+                  <th className="px-4 py-3 font-medium">Customer</th>
+                  <th className="px-4 py-3 font-medium">Delay Reason</th>
+                  <th className="px-4 py-3 font-medium text-right">Overdue</th>
+                  <th className="px-4 py-3 font-medium text-right">Amount</th>
+                  <th className="px-6 py-3 font-medium text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-hairline text-[13px]">
+                {filteredDelayedOrders.length === 0 && !loading && (
                   <tr>
-                    <th className="px-4 py-2.5 font-medium sm:px-6">Order</th>
-                    <th className="px-3 py-2.5 font-medium">Channel</th>
-                    <th className="px-3 py-2.5 font-medium">Customer</th>
-                    <th className="px-3 py-2.5 font-medium">Delay Reason</th>
-                    <th className="px-3 py-2.5 font-medium text-right">
-                      Overdue
-                    </th>
-                    <th className="px-3 py-2.5 font-medium text-right">Amount</th>
-                    <th className="px-4 py-2.5 font-medium text-right sm:px-6">
-                      Review
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-hairline bg-surface">
-                  {filteredDelayedOrders.length === 0 && !loading && (
-                    <tr>
-                      <td
-                        colSpan={7}
-                        className="px-6 py-12 text-center text-xs font-mono text-ink-muted"
-                      >
-                        No delayed orders match the active filter.
-                      </td>
-                    </tr>
-                  )}
-                  {filteredDelayedOrders.map((order) => (
-                    <tr
-                      key={order.order_id}
-                      className="transition-colors hover:bg-hover/60"
+                    <td
+                      colSpan={7}
+                      className="px-6 py-12 text-center text-sm text-ink-muted"
                     >
-                      <td className="px-4 py-3 font-mono sm:px-6">
-                        <OrderChip
-                          orderId={order.order_id}
-                          onClick={() => onInspectOrder(order.order_id)}
-                        />
-                      </td>
-                      <td className="px-3 py-3">
-                        <ChannelBadge channel={order.channel} />
-                      </td>
-                      <td className="px-3 py-3">
-                        <div className="font-medium text-ink">
-                          {order.customer_name}
-                        </div>
-                        <div className="text-[11px] text-ink-muted">
-                          {order.customer_city} · {order.status}
-                        </div>
-                      </td>
-                      <td className="px-3 py-3">
-                        <span className="inline-flex items-center gap-1.5 border border-warning-border bg-warning-bg px-2 py-0.5 text-[10px] font-mono uppercase text-warning">
-                          <span className="h-1.5 w-1.5 rounded-full bg-warning" />
-                          {formatDelayReason(order.delay_reason)}
+                      No delayed orders match the selected filter.
+                    </td>
+                  </tr>
+                )}
+                {filteredDelayedOrders.map((order) => (
+                  <tr
+                    key={order.order_id}
+                    className="transition-colors hover:bg-hover/40"
+                  >
+                    <td className="px-6 py-3.5">
+                      <OrderChip
+                        orderId={order.order_id}
+                        onClick={() => onInspectOrder(order.order_id)}
+                      />
+                    </td>
+                    <td className="px-4 py-3.5">
+                      <ChannelBadge channel={order.channel} />
+                    </td>
+                    <td className="px-4 py-3.5">
+                      <div className="font-medium text-ink">
+                        {order.customer_name}
+                      </div>
+                      <div className="text-xs text-ink-muted">
+                        {order.customer_city} ·{" "}
+                        {formatOrderStatus(order.status)}
+                      </div>
+                    </td>
+                    <td className="px-4 py-3.5">
+                      <span className="inline-flex items-center rounded-full bg-amber-500/10 px-2.5 py-0.5 text-xs font-medium text-amber-600 dark:text-amber-400">
+                        {formatDelayReason(order.delay_reason)}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3.5 text-right font-mono text-xs font-medium tabular-nums text-amber-600 dark:text-amber-400">
+                      +{order.hours_overdue}h
+                    </td>
+                    <td className="px-4 py-3.5 text-right font-mono text-xs tabular-nums text-ink-secondary">
+                      {formatMoney(order.total_amount)}
+                    </td>
+                    <td className="px-6 py-3.5 text-right">
+                      {order.has_active_review ? (
+                        <span className="rounded-lg bg-subtle px-2.5 py-1 text-xs text-ink-muted">
+                          Flagged
                         </span>
-                      </td>
-                      <td className="px-3 py-3 text-right font-mono font-medium tabular-nums text-warning">
-                        +{order.hours_overdue}h
-                      </td>
-                      <td className="px-3 py-3 text-right font-mono tabular-nums text-ink-secondary">
-                        {formatMoney(order.total_amount)}
-                      </td>
-                      <td className="px-4 py-3 text-right sm:px-6">
-                        {order.has_active_review ? (
-                          <span className="border border-hairline bg-subtle px-2 py-1 text-[10px] font-mono text-ink-muted">
-                            FLAGGED
-                          </span>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              onAskCopilot(
-                                `Flag delayed order #${order.order_id} (${order.hours_overdue}h overdue due to ${order.delay_reason} on ${order.channel}) for manual review.`
-                              )
-                            }
-                            className="border border-hairline bg-surface px-2 py-1 text-[10px] font-mono text-ink transition-colors hover:border-ink hover:bg-invert hover:text-invert-fg"
-                          >
-                            ESCALATE ↗
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onAskCopilot(
+                              `Flag delayed order #${order.order_id} (${order.hours_overdue}h overdue due to ${order.delay_reason} on ${order.channel}) for manual review.`
+                            )
+                          }
+                          className="rounded-lg border border-hairline bg-surface px-2.5 py-1 text-xs font-medium text-ink transition-colors hover:bg-hover"
+                        >
+                          Escalate
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         )}
 
         {/* =============================================================== */}
-        {/* 3. ALL ORDERS FEED                                              */}
+        {/* 3. ALL ORDERS TABLE                                             */}
         {/* =============================================================== */}
         {activeTab === "orders" && (
-          <div tabIndex={0} role="region" aria-label="Orders table">
-            <table className="w-full border-collapse text-left text-xs">
-              <thead className="sticky top-0 z-10 border-b border-hairline bg-subtle text-[11px] font-mono uppercase tracking-wider text-ink-muted">
+          <div
+            tabIndex={0}
+            role="region"
+            aria-label="Orders table"
+            className="overflow-x-auto"
+          >
+            <table className="w-full border-collapse text-left text-sm">
+              <thead className="border-b border-hairline bg-subtle/40 text-xs text-ink-muted">
                 <tr>
-                  <th className="px-4 py-2.5 font-medium sm:px-6">Order</th>
-                  <th className="px-3 py-2.5 font-medium">Channel</th>
-                  <th className="px-3 py-2.5 font-medium">Customer</th>
-                  <th className="px-3 py-2.5 font-medium">Status</th>
-                  <th className="px-3 py-2.5 font-medium text-right">Total</th>
-                  <th className="px-3 py-2.5 font-medium">Health</th>
-                  <th className="px-4 py-2.5 font-medium text-right sm:px-6">
-                    Created
-                  </th>
+                  <th className="px-6 py-3 font-medium">Order</th>
+                  <th className="px-4 py-3 font-medium">Channel</th>
+                  <th className="px-4 py-3 font-medium">Customer</th>
+                  <th className="px-4 py-3 font-medium">Status</th>
+                  <th className="px-4 py-3 font-medium text-right">Amount</th>
+                  <th className="px-4 py-3 font-medium">Health</th>
+                  <th className="px-6 py-3 font-medium text-right">Created</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-hairline bg-surface">
+              <tbody className="divide-y divide-hairline text-[13px]">
                 {orders.length === 0 && !loading && (
                   <tr>
                     <td
                       colSpan={7}
-                      className="px-6 py-12 text-center text-xs font-mono text-ink-muted"
+                      className="px-6 py-12 text-center text-sm text-ink-muted"
                     >
                       No orders match your search or filters.
                     </td>
@@ -671,63 +630,60 @@ export function CommandCenter({
                 {orders.map((order) => (
                   <tr
                     key={order.id}
-                    className="transition-colors hover:bg-hover/60"
+                    className="transition-colors hover:bg-hover/40"
                   >
-                    <td className="px-4 py-3 font-mono sm:px-6">
+                    <td className="px-6 py-3.5">
                       <OrderChip
                         orderId={order.id}
                         onClick={() => onInspectOrder(order.id)}
                       />
                     </td>
-                    <td className="px-3 py-3">
+                    <td className="px-4 py-3.5">
                       <ChannelBadge channel={order.channel} />
                     </td>
-                    <td className="px-3 py-3">
+                    <td className="px-4 py-3.5">
                       <div className="font-medium text-ink">
                         {order.customer_name}
                       </div>
-                      <div className="text-[11px] text-ink-muted">
+                      <div className="text-xs text-ink-muted">
                         {order.customer_city}
                       </div>
                     </td>
-                    <td className="px-3 py-3">
-                      <span className="border border-hairline bg-subtle px-2 py-0.5 text-[10px] font-mono uppercase text-ink-secondary">
-                        {order.status}
+                    <td className="px-4 py-3.5">
+                      <span className="inline-flex items-center rounded-full border border-hairline bg-subtle px-2.5 py-0.5 text-xs font-medium text-ink-secondary">
+                        {formatOrderStatus(order.status)}
                       </span>
                     </td>
-                    <td className="px-3 py-3 text-right font-mono tabular-nums text-ink">
+                    <td className="px-4 py-3.5 text-right font-mono text-xs tabular-nums text-ink">
                       {formatMoney(order.total_amount)}
                     </td>
-                    <td className="px-3 py-3">
-                      <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10px]">
+                    <td className="px-4 py-3.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
                         {order.has_discrepancy && (
-                          <span className="inline-flex items-center gap-1 border border-critical-border bg-critical-bg px-1.5 py-0.5 text-critical">
-                            <span className="h-1.5 w-1.5 rounded-full bg-critical" />
-                            PAYMENT
+                          <span className="rounded-full bg-red-500/10 px-2.5 py-0.5 text-xs font-medium text-red-600 dark:text-red-400">
+                            Payment issue
                           </span>
                         )}
                         {order.is_overdue && (
-                          <span className="inline-flex items-center gap-1 border border-warning-border bg-warning-bg px-1.5 py-0.5 text-warning">
-                            <span className="h-1.5 w-1.5 rounded-full bg-warning" />
-                            SLA
+                          <span className="rounded-full bg-amber-500/10 px-2.5 py-0.5 text-xs font-medium text-amber-600 dark:text-amber-400">
+                            SLA overdue
                           </span>
                         )}
                         {!order.has_discrepancy &&
                           !order.is_overdue &&
                           order.status !== "cancelled" && (
-                            <span className="inline-flex items-center gap-1 text-ink-muted">
-                              <span className="h-1.5 w-1.5 rounded-full bg-ok" />
-                              OK
+                            <span className="rounded-full bg-emerald-500/10 px-2.5 py-0.5 text-xs font-medium text-emerald-600 dark:text-emerald-400">
+                              Healthy
                             </span>
                           )}
                         {order.review_status && (
-                          <span className="border border-hairline bg-subtle px-1.5 py-0.5 uppercase text-ink-secondary">
-                            REV:{order.review_status}
+                          <span className="rounded-full border border-hairline bg-subtle px-2 py-0.5 text-[11px] capitalize text-ink-secondary">
+                            Review: {order.review_status}
                           </span>
                         )}
                       </div>
                     </td>
-                    <td className="px-4 py-3 text-right font-mono text-[11px] text-ink-muted tabular-nums sm:px-6">
+                    <td className="px-6 py-3.5 text-right text-xs text-ink-muted">
                       {formatTimestamp(order.created_at)}
                     </td>
                   </tr>
@@ -738,24 +694,31 @@ export function CommandCenter({
         )}
 
         {/* =============================================================== */}
-        {/* 4. INVENTORY & STOCKOUTS VIEW                                   */}
+        {/* 4. INVENTORY & STOCK HEALTH TABLE                               */}
         {/* =============================================================== */}
         {activeTab === "inventory" && (
-          <div tabIndex={0} role="region" aria-label="Inventory stock table">
-            <table className="w-full border-collapse text-left text-xs">
-              <thead className="sticky top-0 z-10 border-b border-hairline bg-subtle text-[11px] font-mono uppercase tracking-wider text-ink-muted">
+          <div
+            tabIndex={0}
+            role="region"
+            aria-label="Inventory stock table"
+            className="overflow-x-auto"
+          >
+            <table className="w-full border-collapse text-left text-sm">
+              <thead className="border-b border-hairline bg-subtle/40 text-xs text-ink-muted">
                 <tr>
-                  <th className="px-4 py-2.5 font-medium sm:px-6">SKU</th>
-                  <th className="px-3 py-2.5 font-medium">Product</th>
-                  <th className="px-3 py-2.5 font-medium">Stock vs Reorder</th>
-                  <th className="px-3 py-2.5 font-medium">Status</th>
-                  <th className="px-3 py-2.5 font-medium text-right">Unit Cost</th>
-                  <th className="px-4 py-2.5 font-medium text-right sm:px-6">
+                  <th className="px-6 py-3 font-medium">SKU</th>
+                  <th className="px-4 py-3 font-medium">Product</th>
+                  <th className="px-4 py-3 font-medium">Stock Level</th>
+                  <th className="px-4 py-3 font-medium">Status</th>
+                  <th className="px-4 py-3 font-medium text-right">
+                    Unit Cost
+                  </th>
+                  <th className="px-6 py-3 font-medium text-right">
                     SLA Impact
                   </th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-hairline bg-surface">
+              <tbody className="divide-y divide-hairline text-[13px]">
                 {inventory.map((sku) => {
                   const ratio = Math.min(
                     100,
@@ -767,32 +730,33 @@ export function CommandCenter({
                   return (
                     <tr
                       key={sku.id}
-                      className="transition-colors hover:bg-hover/60"
+                      className="transition-colors hover:bg-hover/40"
                     >
-                      <td className="px-4 py-3 font-mono font-medium text-ink sm:px-6">
+                      <td className="px-6 py-3.5 font-mono text-xs font-medium text-ink">
                         {sku.sku}
                       </td>
-                      <td className="px-3 py-3">
+                      <td className="px-4 py-3.5">
                         <div className="font-medium text-ink">{sku.name}</div>
-                        <div className="text-[11px] text-ink-muted">
+                        <div className="text-xs text-ink-muted">
                           {sku.category}
                         </div>
                       </td>
-                      <td className="px-3 py-3">
-                        <div className="flex items-center gap-2.5 font-mono tabular-nums">
-                          <div className="h-1.5 w-20 border border-hairline bg-subtle">
+                      <td className="px-4 py-3.5">
+                        <div className="flex items-center gap-3">
+                          <div className="h-2 w-24 overflow-hidden rounded-full bg-subtle">
                             <div
                               style={{ width: `${ratio}%` }}
-                              className={`h-full ${
+                              className={cn(
+                                "h-full rounded-full",
                                 sku.is_out_of_stock
-                                  ? "bg-critical"
+                                  ? "bg-red-500"
                                   : isLow
-                                    ? "bg-warning"
+                                    ? "bg-amber-500"
                                     : "bg-ink"
-                              }`}
+                              )}
                             />
                           </div>
-                          <span className="text-ink">
+                          <span className="font-mono text-xs tabular-nums text-ink">
                             {sku.quantity}{" "}
                             <span className="text-ink-muted">
                               / {sku.reorder_level}
@@ -800,44 +764,39 @@ export function CommandCenter({
                           </span>
                         </div>
                       </td>
-                      <td className="px-3 py-3">
+                      <td className="px-4 py-3.5">
                         {sku.is_out_of_stock ? (
-                          <span className="inline-flex items-center gap-1.5 border border-critical-border bg-critical-bg px-2 py-0.5 text-[10px] font-mono text-critical">
-                            <span className="h-1.5 w-1.5 rounded-full bg-critical" />
-                            STOCKOUT (0)
+                          <span className="inline-flex items-center rounded-full bg-red-500/10 px-2.5 py-0.5 text-xs font-medium text-red-600 dark:text-red-400">
+                            Out of stock
                           </span>
                         ) : isLow ? (
-                          <span className="inline-flex items-center gap-1.5 border border-warning-border bg-warning-bg px-2 py-0.5 text-[10px] font-mono text-warning">
-                            <span className="h-1.5 w-1.5 rounded-full bg-warning" />
-                            LOW STOCK
+                          <span className="inline-flex items-center rounded-full bg-amber-500/10 px-2.5 py-0.5 text-xs font-medium text-amber-600 dark:text-amber-400">
+                            Low stock
                           </span>
                         ) : (
-                          <span className="inline-flex items-center gap-1.5 text-[10px] font-mono text-ink-muted">
-                            <span className="h-1.5 w-1.5 rounded-full bg-ok" />
-                            HEALTHY
+                          <span className="inline-flex items-center rounded-full bg-emerald-500/10 px-2.5 py-0.5 text-xs font-medium text-emerald-600 dark:text-emerald-400">
+                            In stock
                           </span>
                         )}
                       </td>
-                      <td className="px-3 py-3 text-right font-mono tabular-nums text-ink-secondary">
+                      <td className="px-4 py-3.5 text-right font-mono text-xs tabular-nums text-ink-secondary">
                         {formatMoney(sku.cost)}
                       </td>
-                      <td className="px-4 py-3 text-right sm:px-6">
+                      <td className="px-6 py-3.5 text-right">
                         {sku.impacted_delayed_orders > 0 ? (
                           <button
                             type="button"
                             onClick={() =>
                               onAskCopilot(
-                                `Which delayed orders are impacted by out-of-stock ${sku.sku} (${sku.name})?`
+                                `Which delayed orders are impacted by ${sku.sku} (${sku.name})?`
                               )
                             }
-                            className="border border-critical-border bg-critical-bg px-2 py-0.5 text-[10px] font-mono text-critical transition-colors hover:border-critical"
+                            className="rounded-full bg-red-500/10 px-2.5 py-1 text-xs font-medium text-red-600 transition-colors hover:bg-red-500/15 dark:text-red-400"
                           >
-                            {sku.impacted_delayed_orders} DELAYED ORDERS ↗
+                            {sku.impacted_delayed_orders} delayed orders →
                           </button>
                         ) : (
-                          <span className="font-mono text-[11px] text-ink-muted">
-                            —
-                          </span>
+                          <span className="text-xs text-ink-muted">—</span>
                         )}
                       </td>
                     </tr>
@@ -849,30 +808,33 @@ export function CommandCenter({
         )}
 
         {/* =============================================================== */}
-        {/* 5. HUMAN-IN-THE-LOOP MANUAL REVIEWS QUEUE                       */}
+        {/* 5. MANUAL REVIEW QUEUE TABLE                                    */}
         {/* =============================================================== */}
         {activeTab === "reviews" && (
-          <div tabIndex={0} role="region" aria-label="Manual reviews queue">
-            <table className="w-full border-collapse text-left text-xs">
-              <thead className="sticky top-0 z-10 border-b border-hairline bg-subtle text-[11px] font-mono uppercase tracking-wider text-ink-muted">
+          <div
+            tabIndex={0}
+            role="region"
+            aria-label="Manual reviews queue"
+            className="overflow-x-auto"
+          >
+            <table className="w-full border-collapse text-left text-sm">
+              <thead className="border-b border-hairline bg-subtle/40 text-xs text-ink-muted">
                 <tr>
-                  <th className="px-4 py-2.5 font-medium sm:px-6">Ticket</th>
-                  <th className="px-3 py-2.5 font-medium">Order</th>
-                  <th className="px-3 py-2.5 font-medium">Reason</th>
-                  <th className="px-3 py-2.5 font-medium">Status</th>
-                  <th className="px-4 py-2.5 font-medium text-right sm:px-6">
-                    Decision / Timestamp
-                  </th>
+                  <th className="px-6 py-3 font-medium">Created</th>
+                  <th className="px-4 py-3 font-medium">Order</th>
+                  <th className="px-4 py-3 font-medium">Reason</th>
+                  <th className="px-4 py-3 font-medium">Status</th>
+                  <th className="px-6 py-3 font-medium text-right">Decision</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-hairline bg-surface">
+              <tbody className="divide-y divide-hairline text-[13px]">
                 {reviews.length === 0 && !loading && (
                   <tr>
                     <td
                       colSpan={5}
-                      className="px-6 py-12 text-center text-xs font-mono text-ink-muted"
+                      className="px-6 py-12 text-center text-sm text-ink-muted"
                     >
-                      No manual review tickets in this state.
+                      No manual review requests in this state.
                     </td>
                   </tr>
                 )}
@@ -881,15 +843,15 @@ export function CommandCenter({
                   return (
                     <tr
                       key={rev.id}
-                      className="transition-colors hover:bg-hover/60"
+                      className="transition-colors hover:bg-hover/40"
                     >
-                      <td className="px-4 py-3 font-mono text-ink-muted tabular-nums sm:px-6">
-                        REV-{rev.id}
-                        <div className="text-[10px]">
+                      <td className="px-6 py-3.5 text-xs text-ink-muted">
+                        <div className="font-medium text-ink-secondary">
                           {formatRelativeAge(rev.created_at)}
                         </div>
+                        <div>{formatTimestamp(rev.created_at)}</div>
                       </td>
-                      <td className="px-3 py-3">
+                      <td className="px-4 py-3.5">
                         <div className="flex items-center gap-2">
                           <OrderChip
                             orderId={rev.order_id}
@@ -900,44 +862,49 @@ export function CommandCenter({
                           )}
                         </div>
                         {rev.customer_name && (
-                          <div className="mt-0.5 text-[11px] text-ink-muted">
+                          <div className="mt-1 text-xs text-ink-muted">
                             {rev.customer_name}
-                            {rev.order_total != null
-                              ? ` · ${formatMoney(rev.order_total)}`
-                              : ""}
+                            {rev.order_total != null && (
+                              <span className="font-mono tabular-nums">
+                                {" · "}
+                                {formatMoney(rev.order_total)}
+                              </span>
+                            )}
                           </div>
                         )}
                       </td>
-                      <td className="max-w-md px-3 py-3 leading-relaxed text-ink">
+                      <td className="max-w-md px-4 py-3.5 leading-relaxed text-ink">
                         {rev.reason}
                       </td>
-                      <td className="px-3 py-3">
+                      <td className="px-4 py-3.5">
                         <ReviewStatusBadge status={rev.status} />
                       </td>
-                      <td className="px-4 py-3 text-right sm:px-6">
+                      <td className="px-6 py-3.5 text-right">
                         {rev.status === "proposed" ? (
-                          <div className="inline-flex items-center gap-1.5">
+                          <div className="inline-flex items-center gap-2">
                             <button
                               type="button"
                               disabled={busy}
-                              onClick={() => onResolveReview(rev.id, "approve")}
-                              className="inline-flex items-center gap-1 border border-ink bg-invert px-2.5 py-1 text-[11px] font-mono font-medium text-invert-fg transition-opacity hover:opacity-90 disabled:opacity-50"
+                              onClick={() =>
+                                onResolveReview(rev.id, "approve")
+                              }
+                              className="inline-flex items-center gap-1 rounded-lg bg-invert px-3 py-1.5 text-xs font-medium text-invert-fg shadow-2xs transition-opacity hover:opacity-90 disabled:opacity-50"
                             >
-                              <Check className="h-3 w-3" />
+                              <Check className="h-3.5 w-3.5" />
                               Approve
                             </button>
                             <button
                               type="button"
                               disabled={busy}
                               onClick={() => onResolveReview(rev.id, "reject")}
-                              className="inline-flex items-center gap-1 border border-hairline bg-surface px-2.5 py-1 text-[11px] font-mono text-ink-secondary transition-colors hover:border-strong hover:text-ink disabled:opacity-50"
+                              className="inline-flex items-center gap-1 rounded-lg border border-hairline bg-surface px-3 py-1.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-hover hover:text-ink disabled:opacity-50"
                             >
-                              <X className="h-3 w-3" />
+                              <X className="h-3.5 w-3.5" />
                               Reject
                             </button>
                           </div>
                         ) : (
-                          <span className="font-mono text-[11px] text-ink-muted tabular-nums">
+                          <span className="text-xs text-ink-muted">
                             {rev.resolved_at
                               ? formatTimestamp(rev.resolved_at)
                               : "—"}
@@ -951,7 +918,7 @@ export function CommandCenter({
             </table>
           </div>
         )}
-      </div>
+      </section>
     </div>
   );
 }
@@ -967,19 +934,19 @@ export function OrderChip({
     <button
       type="button"
       onClick={onClick}
-      className="inline-flex items-center gap-1 border border-hairline bg-subtle px-1.5 py-0.5 text-xs font-mono font-medium tabular-nums text-ink transition-colors hover:border-ink hover:bg-invert hover:text-invert-fg"
+      className="inline-flex items-center gap-1 rounded-md border border-hairline bg-subtle px-2 py-0.5 font-mono text-xs font-medium tabular-nums text-ink transition-colors hover:border-strong hover:bg-hover"
     >
       <span>#{orderId}</span>
-      <ArrowUpRight className="h-3 w-3 opacity-70" />
+      <ArrowUpRight className="h-3 w-3 text-ink-muted" />
     </button>
   );
 }
 
 export function ChannelBadge({ channel }: { channel: string }) {
   return (
-    <span className="inline-flex items-center gap-1 border border-hairline bg-canvas px-1.5 py-0.5 text-[10px] font-mono text-ink-secondary">
-      <span className="font-semibold text-ink">[{channelMonogram(channel)}]</span>
-      <span>{channel}</span>
+    <span className="inline-flex items-center gap-1.5 rounded-md border border-hairline bg-subtle/60 px-2 py-0.5 text-xs font-medium text-ink-secondary">
+      <span className="h-1.5 w-1.5 rounded-full bg-ink/60" />
+      <span>{formatChannelName(channel)}</span>
     </span>
   );
 }
@@ -987,23 +954,21 @@ export function ChannelBadge({ channel }: { channel: string }) {
 export function ReviewStatusBadge({ status }: { status: ReviewStatusType }) {
   if (status === "proposed") {
     return (
-      <span className="inline-flex items-center gap-1.5 border border-warning-border bg-warning-bg px-2 py-0.5 text-[10px] font-mono uppercase text-warning">
-        <span className="h-1.5 w-1.5 rounded-full bg-warning" />
-        PROPOSED
+      <span className="inline-flex items-center rounded-full bg-amber-500/10 px-2.5 py-0.5 text-xs font-medium text-amber-600 dark:text-amber-400">
+        Pending approval
       </span>
     );
   }
   if (status === "approved") {
     return (
-      <span className="inline-flex items-center gap-1.5 border border-ok-border bg-ok-bg px-2 py-0.5 text-[10px] font-mono uppercase text-ok">
-        <span className="h-1.5 w-1.5 rounded-full bg-ok" />
-        APPROVED
+      <span className="inline-flex items-center rounded-full bg-emerald-500/10 px-2.5 py-0.5 text-xs font-medium text-emerald-600 dark:text-emerald-400">
+        Approved
       </span>
     );
   }
   return (
-    <span className="inline-flex items-center gap-1.5 border border-hairline bg-subtle px-2 py-0.5 text-[10px] font-mono uppercase text-ink-muted">
-      REJECTED
+    <span className="inline-flex items-center rounded-full bg-zinc-500/10 px-2.5 py-0.5 text-xs font-medium text-ink-muted">
+      Rejected
     </span>
   );
 }

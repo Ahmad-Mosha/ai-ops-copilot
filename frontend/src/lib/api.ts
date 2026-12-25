@@ -3,6 +3,7 @@ import type {
   CopilotAskResponse,
   CopilotAuditLogRead,
   DailyOpsSummary,
+  DailyTrendsResult,
   DelayedOrdersResult,
   LowStockItem,
   ManualReviewProposalResult,
@@ -30,7 +31,9 @@ export class ApiClientError extends Error {
 
 async function requestJson<T>(
   path: string,
-  init?: RequestInit & { params?: Record<string, string | number | boolean | undefined | null> }
+  init?: RequestInit & {
+    params?: Record<string, string | number | boolean | undefined | null>;
+  }
 ): Promise<T> {
   const url = new URL(`${API_BASE_URL}${path}`);
   if (init?.params) {
@@ -75,14 +78,26 @@ async function requestJson<T>(
 }
 
 export const opsApi = {
-  health: async (): Promise<{ status: string; database: string; latencyMs: number }> => {
+  health: async (): Promise<{
+    status: string;
+    database: string;
+    latencyMs: number;
+  }> => {
     const started = performance.now();
-    const res = await requestJson<{ status: string; database: string }>("/api/health");
-    return { ...res, latencyMs: Math.max(1, Math.round(performance.now() - started)) };
+    const res = await requestJson<{ status: string; database: string }>(
+      "/api/health"
+    );
+    return {
+      ...res,
+      latencyMs: Math.max(1, Math.round(performance.now() - started)),
+    };
   },
 
   getSummary: (date?: string) =>
     requestJson<DailyOpsSummary>("/api/ops/summary", { params: { date } }),
+
+  getTrends: (days = 14) =>
+    requestJson<DailyTrendsResult>("/api/ops/trends", { params: { days } }),
 
   getOrders: (filters?: {
     channel?: ChannelType | "";

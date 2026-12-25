@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import type { ActiveTab } from "@/lib/types";
 import { STARTER_PROMPTS } from "@/components/copilot-panel";
+import { cn } from "@/lib/utils";
 
 interface CommandPaletteProps {
   open: boolean;
@@ -72,46 +73,35 @@ export function CommandPalette({
       const orderNum = Number.parseInt(cleanedDigits, 10);
       list.push({
         id: `inspect-${orderNum}`,
-        group: "Direct Forensics Lookup",
-        label: `Inspect Order #${orderNum} in Forensics Drawer`,
-        hint: "ENTER",
+        group: "Order Lookup",
+        label: `Inspect Order #${orderNum}`,
+        hint: "Enter",
         icon: "order",
         run: () => {
-          onClose();
+          handleDialogClose();
           onInspectOrder(orderNum);
         },
       });
     }
 
-    const viewActions: Array<{ tab: ActiveTab; label: string; hint: string }> = [
-      {
-        tab: "discrepancies",
-        label: "Switch to Payment Discrepancies View",
-        hint: "VIEW",
-      },
-      { tab: "delays", label: "Switch to SLA Delayed Orders View", hint: "VIEW" },
-      { tab: "orders", label: "Switch to All Multi-Channel Orders", hint: "VIEW" },
-      {
-        tab: "inventory",
-        label: "Switch to Inventory & Stockouts View",
-        hint: "VIEW",
-      },
-      {
-        tab: "reviews",
-        label: "Switch to Manual Review Queue (HITL)",
-        hint: "VIEW",
-      },
+    const viewActions: Array<{ tab: ActiveTab; label: string }> = [
+      { tab: "overview", label: "Go to Overview Dashboard" },
+      { tab: "discrepancies", label: "Go to Payment Discrepancies" },
+      { tab: "delays", label: "Go to SLA Delayed Orders" },
+      { tab: "orders", label: "Go to All Multi-Channel Orders" },
+      { tab: "inventory", label: "Go to Inventory & Stock Health" },
+      { tab: "reviews", label: "Go to Manual Review Queue" },
     ];
 
     for (const v of viewActions) {
       list.push({
         id: `tab-${v.tab}`,
-        group: "Command Center Views",
+        group: "Navigation",
         label: v.label,
-        hint: v.hint,
+        hint: "View",
         icon: "view",
         run: () => {
-          onClose();
+          handleDialogClose();
           onSelectTab(v.tab);
         },
       });
@@ -120,12 +110,12 @@ export function CommandPalette({
     for (const p of STARTER_PROMPTS) {
       list.push({
         id: `ai-${p.tag}`,
-        group: "AI Copilot Runbooks",
+        group: "AI Copilot",
         label: p.label,
         hint: p.tag,
         icon: "ai",
         run: () => {
-          onClose();
+          handleDialogClose();
           onAskCopilot(p.prompt);
         },
       });
@@ -134,11 +124,11 @@ export function CommandPalette({
     list.push({
       id: "sync-db",
       group: "System",
-      label: "Sync Live PostgreSQL 16 Metrics",
-      hint: "SYNC",
+      label: "Refresh Live Database Metrics",
+      hint: "Sync",
       icon: "action",
       run: () => {
-        onClose();
+        handleDialogClose();
         onRefresh();
       },
     });
@@ -151,12 +141,15 @@ export function CommandPalette({
         item.group.toLowerCase().includes(lower) ||
         item.hint.toLowerCase().includes(lower)
     );
-  }, [query, onClose, onInspectOrder, onSelectTab, onAskCopilot, onRefresh]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [query, onInspectOrder, onSelectTab, onAskCopilot, onRefresh]);
 
   function handleKeyDown(e: React.KeyboardEvent) {
     if (e.key === "ArrowDown") {
       e.preventDefault();
-      setActiveIndex((prev) => (actions.length ? (prev + 1) % actions.length : 0));
+      setActiveIndex((prev) =>
+        actions.length ? (prev + 1) % actions.length : 0
+      );
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
       setActiveIndex((prev) =>
@@ -201,10 +194,10 @@ export function CommandPalette({
           dialogRef.current.close();
         }
       }}
-      className="mx-auto mt-[14vh] w-[92vw] max-w-lg border border-strong bg-surface p-0 text-ink shadow-2xl"
+      className="mx-auto mt-[14vh] w-[92vw] max-w-lg overflow-hidden rounded-2xl border border-hairline bg-surface p-0 text-ink shadow-2xl"
     >
       <div className="flex flex-col">
-        <div className="flex items-center gap-2.5 border-b border-hairline px-3.5 py-3">
+        <div className="flex items-center gap-3 border-b border-hairline px-4 py-3.5">
           <Search className="h-4 w-4 text-ink-muted" />
           <input
             ref={inputRef}
@@ -214,18 +207,18 @@ export function CommandPalette({
               setQuery(e.target.value);
               setActiveIndex(0);
             }}
-            placeholder="Type #1142 to inspect order, switch views, or run AI audit..."
-            className="flex-1 bg-transparent text-xs font-mono text-ink placeholder:text-ink-muted focus:outline-none"
+            placeholder="Search views, type #1142, or run an AI query..."
+            className="flex-1 bg-transparent text-sm text-ink placeholder:text-ink-muted focus:outline-none"
           />
-          <kbd className="border border-hairline bg-subtle px-1.5 py-0.5 text-[10px] font-mono text-ink-muted">
-            ESC
+          <kbd className="rounded-md border border-hairline bg-subtle px-1.5 py-0.5 text-[10px] font-medium text-ink-muted">
+            Esc
           </kbd>
         </div>
 
-        <div className="max-h-80 overflow-y-auto p-1.5">
+        <div className="max-h-80 overflow-y-auto p-2">
           {actions.length === 0 ? (
-            <div className="px-4 py-8 text-center text-xs font-mono text-ink-muted">
-              No matching command or order ID.
+            <div className="px-4 py-8 text-center text-sm text-ink-muted">
+              No matching views or commands.
             </div>
           ) : (
             actions.map((action, idx) => {
@@ -236,28 +229,29 @@ export function CommandPalette({
                   type="button"
                   onMouseEnter={() => setActiveIndex(idx)}
                   onClick={() => action.run()}
-                  className={`flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-xs transition-colors ${
+                  className={cn(
+                    "flex w-full items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-left text-[13px] transition-colors",
                     selected
-                      ? "bg-invert text-invert-fg"
-                      : "text-ink hover:bg-hover"
-                  }`}
+                      ? "bg-hover font-medium text-ink"
+                      : "text-ink-secondary hover:bg-hover/60 hover:text-ink"
+                  )}
                 >
                   <div className="flex items-center gap-2.5">
-                    {action.icon === "ai" && <Sparkles className="h-3.5 w-3.5" />}
-                    {action.icon === "view" && <Layers className="h-3.5 w-3.5" />}
+                    {action.icon === "ai" && (
+                      <Sparkles className="h-4 w-4 text-ink-muted" />
+                    )}
+                    {action.icon === "view" && (
+                      <Layers className="h-4 w-4 text-ink-muted" />
+                    )}
                     {action.icon === "order" && (
-                      <ArrowRight className="h-3.5 w-3.5" />
+                      <ArrowRight className="h-4 w-4 text-ink-muted" />
                     )}
                     {action.icon === "action" && (
-                      <RefreshCw className="h-3.5 w-3.5" />
+                      <RefreshCw className="h-4 w-4 text-ink-muted" />
                     )}
                     <span>{action.label}</span>
                   </div>
-                  <span
-                    className={`font-mono text-[10px] ${
-                      selected ? "opacity-80" : "text-ink-muted"
-                    }`}
-                  >
+                  <span className="rounded-md bg-subtle px-2 py-0.5 text-[11px] text-ink-muted">
                     {action.hint}
                   </span>
                 </button>

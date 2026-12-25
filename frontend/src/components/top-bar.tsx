@@ -2,17 +2,24 @@
 
 import { useSyncExternalStore } from "react";
 import {
-  Command,
+  ChevronRight,
   Moon,
-  PanelRightClose,
-  PanelRightOpen,
+  PanelLeft,
   RefreshCw,
+  Search,
+  Sparkles,
   Sun,
+  X,
 } from "lucide-react";
+import type { ActiveTab, ChannelType } from "@/lib/types";
+import { formatChannelName, formatTabTitle } from "@/lib/format";
+import { cn } from "@/lib/utils";
 
 interface TopBarProps {
-  healthState: "connecting" | "online" | "offline";
-  healthLatencyMs: number | null;
+  activeTab: ActiveTab;
+  selectedChannel: ChannelType | "";
+  onClearChannel: () => void;
+  onToggleSidebar: () => void;
   isRefreshing: boolean;
   onRefresh: () => void;
   onOpenCommandPalette: () => void;
@@ -29,58 +36,52 @@ function notifyThemeListeners() {
   }
 }
 
-function getSystemScheme(): "light" | "dark" {
-  if (typeof window === "undefined") return "dark";
-  return window.matchMedia("(prefers-color-scheme: dark)").matches
-    ? "dark"
-    : "light";
-}
-
 function getRenderedScheme(): "light" | "dark" {
   if (typeof window === "undefined") return "dark";
+  const attr = document.documentElement.dataset.theme;
+  if (attr === "light" || attr === "dark") return attr;
   try {
     const stored = localStorage.getItem("color-scheme");
     if (stored === "light" || stored === "dark") return stored;
   } catch {
     // ignore storage errors
   }
-  return getSystemScheme();
+  return window.matchMedia("(prefers-color-scheme: light)").matches
+    ? "light"
+    : "dark";
 }
 
-function applyDomScheme(storedValue: string | null) {
+function applyDomScheme(target: "light" | "dark") {
+  document.documentElement.dataset.theme = target;
   const meta = document.querySelector<HTMLMetaElement>(
     'meta[name="color-scheme"]'
   );
-  if (storedValue === "light" || storedValue === "dark") {
-    if (meta) meta.content = storedValue;
-    document.documentElement.dataset.theme = storedValue;
-  } else {
-    if (meta) meta.content = "light dark";
-    delete document.documentElement.dataset.theme;
-  }
+  if (meta) meta.content = target;
 }
 
 function subscribeTheme(callback: () => void): () => void {
   themeListeners.add(callback);
-  const mql = window.matchMedia("(prefers-color-scheme: dark)");
   const onStorage = (e: StorageEvent) => {
-    if (e.key === "color-scheme") {
+    if (
+      e.key === "color-scheme" &&
+      (e.newValue === "light" || e.newValue === "dark")
+    ) {
       applyDomScheme(e.newValue);
       callback();
     }
   };
-  mql.addEventListener("change", callback);
   window.addEventListener("storage", onStorage);
   return () => {
     themeListeners.delete(callback);
-    mql.removeEventListener("change", callback);
     window.removeEventListener("storage", onStorage);
   };
 }
 
 export function TopBar({
-  healthState,
-  healthLatencyMs,
+  activeTab,
+  selectedChannel,
+  onClearChannel,
+  onToggleSidebar,
   isRefreshing,
   onRefresh,
   onOpenCommandPalette,
@@ -95,86 +96,66 @@ export function TopBar({
   );
 
   function handleToggleTheme() {
-    const current = getRenderedScheme();
-    const target: "light" | "dark" = current === "dark" ? "light" : "dark";
-    const system = getSystemScheme();
-
+    const next: "light" | "dark" =
+      getRenderedScheme() === "dark" ? "light" : "dark";
     try {
-      if (target === system) {
-        localStorage.removeItem("color-scheme");
-        applyDomScheme(null);
-      } else {
-        localStorage.setItem("color-scheme", target);
-        applyDomScheme(target);
-      }
+      localStorage.setItem("color-scheme", next);
     } catch {
-      applyDomScheme(target);
+      // ignore storage errors
     }
+    applyDomScheme(next);
     notifyThemeListeners();
   }
 
   return (
-    <header className="sticky top-0 z-20 flex h-13 shrink-0 items-center justify-between border-b border-hairline bg-surface/95 px-4 backdrop-blur-xs sm:px-6">
-      {/* Brand Lockup + Live Telemetry Status */}
-      <div className="flex items-center gap-3.5">
-        <div className="flex items-center gap-2.5">
-          <span
-            aria-hidden="true"
-            className="flex h-6 w-6 items-center justify-center border border-ink bg-invert text-[11px] font-bold tracking-tighter text-invert-fg font-mono"
-          >
-            M
+    <header className="flex h-14 shrink-0 items-center justify-between border-b border-hairline bg-shell/85 px-4 backdrop-blur-md sm:px-6">
+      {/* Left: Sidebar Toggle + Clean Breadcrumb */}
+      <div className="flex items-center gap-2.5">
+        <button
+          type="button"
+          onClick={onToggleSidebar}
+          aria-label="Toggle navigation sidebar"
+          className="flex h-8 w-8 items-center justify-center rounded-lg text-ink-secondary transition-colors hover:bg-hover hover:text-ink"
+        >
+          <PanelLeft className="h-4 w-4" />
+        </button>
+
+        <span className="h-4 w-px bg-hairline" />
+
+        <nav
+          aria-label="Breadcrumb"
+          className="flex items-center gap-1.5 text-sm"
+        >
+          <span className="hidden text-ink-muted sm:inline">Dashboard</span>
+          <ChevronRight className="hidden h-3.5 w-3.5 text-ink-faint sm:inline" />
+          <span className="font-medium text-ink">
+            {formatTabTitle(activeTab)}
           </span>
-          <div className="flex items-baseline gap-2">
-            <span className="text-sm font-semibold tracking-tight text-ink">
-              MONOLITH
-            </span>
-            <span className="hidden text-xs text-ink-muted font-mono sm:inline">
-              {"// OPS COMMAND"}
-            </span>
-          </div>
-        </div>
+        </nav>
 
-        <span className="hidden h-3.5 w-px bg-hairline sm:inline-block" />
-
-        {/* Backend Connection Status Pill */}
-        <div className="flex items-center gap-2 border border-hairline bg-subtle px-2.5 py-1 text-[11px] font-mono">
-          {healthState === "online" && (
-            <>
-              <span className="h-1.5 w-1.5 rounded-full bg-ok" />
-              <span className="text-ink-secondary">PG16 LIVE</span>
-              {healthLatencyMs !== null && (
-                <span className="text-ink-muted tabular-nums">
-                  {healthLatencyMs}ms
-                </span>
-              )}
-            </>
-          )}
-          {healthState === "connecting" && (
-            <>
-              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-warning" />
-              <span className="text-ink-secondary">WAKING API...</span>
-            </>
-          )}
-          {healthState === "offline" && (
-            <>
-              <span className="h-1.5 w-1.5 rounded-full bg-critical" />
-              <span className="text-critical">API OFFLINE</span>
-            </>
-          )}
-        </div>
+        {selectedChannel && (
+          <button
+            type="button"
+            onClick={onClearChannel}
+            className="ml-1 inline-flex items-center gap-1 rounded-full border border-hairline bg-surface px-2.5 py-0.5 text-xs font-medium text-ink-secondary transition-colors hover:border-strong hover:text-ink"
+          >
+            <span>{formatChannelName(selectedChannel)}</span>
+            <X className="h-3 w-3" />
+          </button>
+        )}
       </div>
 
-      {/* Right Action Controls */}
+      {/* Right: Rounded SaaS Toolbar */}
       <div className="flex items-center gap-2">
         <button
           type="button"
           onClick={onOpenCommandPalette}
-          className="flex h-8 items-center gap-2.5 border border-hairline bg-subtle px-2.5 text-xs text-ink-secondary transition-colors hover:border-strong hover:bg-hover hover:text-ink"
-          aria-label="Open quick command palette"
+          aria-label="Open quick command search"
+          className="flex h-8 items-center gap-2.5 rounded-lg border border-hairline bg-surface px-3 text-xs text-ink-muted shadow-2xs transition-colors hover:border-strong hover:text-ink"
         >
-          <Command className="h-3.5 w-3.5 text-ink-muted" />
-          <span className="hidden md:inline">Quick jump or runbook...</span>
-          <kbd className="border border-hairline bg-surface px-1.5 py-0.5 text-[10px] font-mono text-ink-muted">
+          <Search className="h-3.5 w-3.5" />
+          <span className="hidden md:inline">Search orders or actions...</span>
+          <kbd className="rounded bg-subtle px-1.5 py-0.5 text-[10px] font-medium text-ink-muted">
             ⌘K
           </kbd>
         </button>
@@ -183,21 +164,21 @@ export function TopBar({
           type="button"
           onClick={onRefresh}
           disabled={isRefreshing}
-          title="Sync live database metrics"
-          aria-label="Sync live database metrics"
-          className="flex h-8 w-8 items-center justify-center border border-hairline bg-surface text-ink-secondary transition-colors hover:border-strong hover:bg-hover hover:text-ink disabled:opacity-50"
+          title="Refresh metrics"
+          aria-label="Refresh metrics"
+          className="flex h-8 w-8 items-center justify-center rounded-lg border border-hairline bg-surface text-ink-secondary shadow-2xs transition-colors hover:border-strong hover:bg-hover hover:text-ink disabled:opacity-50"
         >
           <RefreshCw
-            className={`h-3.5 w-3.5 ${isRefreshing ? "animate-spin" : ""}`}
+            className={cn("h-3.5 w-3.5", isRefreshing && "animate-spin")}
           />
         </button>
 
         <button
           type="button"
           onClick={handleToggleTheme}
-          title={`Switch to ${scheme === "dark" ? "light" : "dark"} monochrome theme`}
+          title={`Switch to ${scheme === "dark" ? "light" : "dark"} theme`}
           aria-label={`Switch to ${scheme === "dark" ? "light" : "dark"} theme`}
-          className="flex h-8 w-8 items-center justify-center border border-hairline bg-surface text-ink-secondary transition-colors hover:border-strong hover:bg-hover hover:text-ink"
+          className="flex h-8 w-8 items-center justify-center rounded-lg border border-hairline bg-surface text-ink-secondary shadow-2xs transition-colors hover:border-strong hover:bg-hover hover:text-ink"
         >
           {scheme === "dark" ? (
             <Sun className="h-3.5 w-3.5" />
@@ -209,21 +190,18 @@ export function TopBar({
         <button
           type="button"
           onClick={onToggleCopilot}
-          className={`flex h-8 items-center gap-2 border px-2.5 text-xs font-medium transition-colors ${
-            copilotOpen
-              ? "border-ink bg-invert text-invert-fg"
-              : "border-hairline bg-surface text-ink hover:border-strong hover:bg-hover"
-          }`}
           aria-expanded={copilotOpen}
-        >
-          {copilotOpen ? (
-            <PanelRightClose className="h-3.5 w-3.5" />
-          ) : (
-            <PanelRightOpen className="h-3.5 w-3.5" />
+          className={cn(
+            "flex h-8 items-center gap-2 rounded-lg px-3 text-xs font-medium transition-all",
+            copilotOpen
+              ? "bg-invert text-invert-fg shadow-xs"
+              : "border border-hairline bg-surface text-ink hover:border-strong hover:bg-hover"
           )}
+        >
+          <Sparkles className="h-3.5 w-3.5" />
           <span className="hidden sm:inline">Copilot</span>
           {pendingReviewsCount > 0 && !copilotOpen && (
-            <span className="h-1.5 w-1.5 rounded-full bg-warning" />
+            <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
           )}
         </button>
       </div>

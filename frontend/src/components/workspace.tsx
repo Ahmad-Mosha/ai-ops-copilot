@@ -7,6 +7,7 @@ import type {
   ActiveTab,
   ChannelType,
   DailyOpsSummary,
+  DailyTrendPoint,
   DelayedOrdersResult,
   LowStockItem,
   ManualReviewRead,
@@ -15,8 +16,9 @@ import type {
   PaymentDiscrepancyItem,
   ReviewStatusType,
 } from "@/lib/types";
+import { Sidebar } from "@/components/sidebar";
 import { TopBar } from "@/components/top-bar";
-import { KpiStrip } from "@/components/kpi-strip";
+import { OverviewDashboard } from "@/components/overview-dashboard";
 import { CommandCenter } from "@/components/command-center";
 import { CopilotPanel, type ChatTurn } from "@/components/copilot-panel";
 import { OrderDrawer } from "@/components/order-drawer";
@@ -29,8 +31,11 @@ export function OperationsWorkspace() {
   const [healthLatencyMs, setHealthLatencyMs] = useState<number | null>(null);
   const [backendError, setBackendError] = useState<string | null>(null);
 
-  const [activeTab, setActiveTab] = useState<ActiveTab>("discrepancies");
+  const [activeTab, setActiveTab] = useState<ActiveTab>("overview");
   const [selectedChannel, setSelectedChannel] = useState<ChannelType | "">("");
+
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
 
   const [orderStatusFilter, setOrderStatusFilter] = useState<
     OrderStatusType | ""
@@ -45,6 +50,7 @@ export function OperationsWorkspace() {
   >("");
 
   const [summary, setSummary] = useState<DailyOpsSummary | null>(null);
+  const [trends, setTrends] = useState<DailyTrendPoint[]>([]);
   const [discrepancies, setDiscrepancies] = useState<PaymentDiscrepancyItem[]>(
     []
   );
@@ -59,11 +65,9 @@ export function OperationsWorkspace() {
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [refreshVersion, setRefreshVersion] = useState(0);
 
-  // Slide-over Forensics Drawer & Command Palette
   const [inspectedOrderId, setInspectedOrderId] = useState<number | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
 
-  // Copilot Panel & Conversation State
   const [copilotOpen, setCopilotOpen] = useState(true);
   const [mobileCopilotOpen, setMobileCopilotOpen] = useState(false);
   const [turns, setTurns] = useState<ChatTurn[]>([]);
@@ -75,13 +79,11 @@ export function OperationsWorkspace() {
     null
   );
 
-  // Debounce order search input
   useEffect(() => {
     const t = window.setTimeout(() => setDebouncedSearch(orderSearch), 220);
     return () => window.clearTimeout(t);
   }, [orderSearch]);
 
-  // Global Cmd+K / Ctrl+K shortcut
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
@@ -97,6 +99,7 @@ export function OperationsWorkspace() {
     const [
       healthRes,
       summaryRes,
+      trendsRes,
       discRes,
       delayRes,
       ordersRes,
@@ -105,6 +108,7 @@ export function OperationsWorkspace() {
     ] = await Promise.all([
       opsApi.health(),
       opsApi.getSummary(),
+      opsApi.getTrends(14),
       opsApi.getPaymentDiscrepancies({ channel: selectedChannel }),
       opsApi.getDelayedOrders({ channel: selectedChannel }),
       opsApi.getOrders({
@@ -121,6 +125,7 @@ export function OperationsWorkspace() {
     return {
       healthRes,
       summaryRes,
+      trendsRes,
       discRes,
       delayRes,
       ordersRes,
@@ -143,6 +148,7 @@ export function OperationsWorkspace() {
       setBackendError(null);
 
       setSummary(bundle.summaryRes);
+      setTrends(bundle.trendsRes.points);
       setDiscrepancies(bundle.discRes);
       setDelayedData(bundle.delayRes);
       setOrders(bundle.ordersRes);
@@ -207,6 +213,11 @@ export function OperationsWorkspace() {
     return map;
   }, [reviews]);
 
+  const lowStockOverviewItems = useMemo(
+    () => inventory.filter((item) => item.quantity <= item.reorder_level),
+    [inventory]
+  );
+
   async function handleSendCopilotPrompt(prompt: string) {
     const trimmed = prompt.trim();
     if (!trimmed || isAsking) return;
@@ -230,7 +241,6 @@ export function OperationsWorkspace() {
         )
       );
 
-      // If the Copilot proposed any manual reviews, refresh Command Center queues & KPIs immediately
       if (response.proposed_reviews.length > 0) {
         await fetchSnapshot();
         setRefreshVersion((v) => v + 1);
@@ -266,7 +276,6 @@ export function OperationsWorkspace() {
           ? await opsApi.approveReview(reviewId)
           : await opsApi.rejectReview(reviewId);
 
-      // Optimistically update local reviews list so Copilot cards & Queue reflect instantly
       setReviews((prev) => {
         const exists = prev.some((r) => r.id === updated.id);
         if (!exists) return [updated, ...prev];
@@ -287,106 +296,163 @@ export function OperationsWorkspace() {
   }
 
   return (
-    <div className="flex h-dvh flex-col overflow-hidden bg-canvas text-ink">
-      <TopBar
-        healthState={healthState}
-        healthLatencyMs={healthLatencyMs}
-        isRefreshing={isRefreshing}
-        onRefresh={() => void handleManualRefresh()}
-        onOpenCommandPalette={() => setPaletteOpen(true)}
-        copilotOpen={copilotOpen}
-        onToggleCopilot={() => {
-          if (typeof window !== "undefined" && window.innerWidth < 1024) {
-            setMobileCopilotOpen((p) => !p);
-          } else {
-            setCopilotOpen((p) => !p);
-          }
-        }}
-        pendingReviewsCount={summary?.pending_reviews_count ?? 0}
-      />
-
-      {/* Graceful Backend Offline / Waking-Up Banner */}
-      {backendError && (
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-warning-border bg-warning-bg px-4 py-2.5 text-xs font-mono text-warning sm:px-6">
-          <div className="flex items-center gap-2">
-            <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-            <span>
-              Backend API unreachable at <strong>{API_BASE_URL}</strong> ({backendError}). If deployed on a cold-start tier, it may be waking up.
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={() => void handleManualRefresh()}
-            className="inline-flex items-center gap-1.5 border border-warning-border bg-surface px-2.5 py-1 text-[11px] text-ink hover:border-ink"
-          >
-            <RefreshCw className="h-3 w-3" />
-            <span>Retry Connection</span>
-          </button>
-        </div>
+    <div className="flex h-dvh overflow-hidden bg-shell text-ink">
+      {/* Left SaaS Sidebar Navigation */}
+      {sidebarOpen && (
+        <Sidebar
+          activeTab={activeTab}
+          onSelectTab={setActiveTab}
+          selectedChannel={selectedChannel}
+          onSelectChannel={setSelectedChannel}
+          summary={summary}
+          healthState={healthState}
+          healthLatencyMs={healthLatencyMs}
+          onOpenCommandPalette={() => setPaletteOpen(true)}
+          onOpenCopilot={() => {
+            if (typeof window !== "undefined" && window.innerWidth < 1024) {
+              setMobileCopilotOpen(true);
+            } else {
+              setCopilotOpen(true);
+            }
+          }}
+          mobileOpen={mobileSidebarOpen}
+          onCloseMobile={() => setMobileSidebarOpen(false)}
+        />
       )}
 
-      {/* Main Split Workspace */}
-      <div className="flex min-h-0 flex-1 overflow-hidden">
-        {/* Left: Operations Command Center */}
-        <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-          <KpiStrip
-            summary={summary}
-            loading={loadingInitial}
-            activeTab={activeTab}
-            onSelectTab={setActiveTab}
-            selectedChannel={selectedChannel}
-            onSelectChannel={setSelectedChannel}
-          />
+      {/* Mobile Sidebar when Desktop Sidebar Collapsed */}
+      {!sidebarOpen && mobileSidebarOpen && (
+        <Sidebar
+          activeTab={activeTab}
+          onSelectTab={setActiveTab}
+          selectedChannel={selectedChannel}
+          onSelectChannel={setSelectedChannel}
+          summary={summary}
+          healthState={healthState}
+          healthLatencyMs={healthLatencyMs}
+          onOpenCommandPalette={() => setPaletteOpen(true)}
+          onOpenCopilot={() => setMobileCopilotOpen(true)}
+          mobileOpen={mobileSidebarOpen}
+          onCloseMobile={() => setMobileSidebarOpen(false)}
+        />
+      )}
 
-          <CommandCenter
-            activeTab={activeTab}
-            onSelectTab={setActiveTab}
-            selectedChannel={selectedChannel}
-            onSelectChannel={setSelectedChannel}
-            discrepancies={discrepancies}
-            delayedData={delayedData}
-            orders={orders}
-            inventory={inventory}
-            reviews={reviews}
-            orderStatusFilter={orderStatusFilter}
-            onOrderStatusFilterChange={setOrderStatusFilter}
-            orderSearch={orderSearch}
-            onOrderSearchChange={setOrderSearch}
-            lowStockOnly={lowStockOnly}
-            onLowStockOnlyChange={setLowStockOnly}
-            categoryFilter={categoryFilter}
-            onCategoryFilterChange={setCategoryFilter}
-            reviewStatusFilter={reviewStatusFilter}
-            onReviewStatusFilterChange={setReviewStatusFilter}
-            onInspectOrder={(id) => setInspectedOrderId(id)}
-            onAskCopilot={(prompt) => void handleSendCopilotPrompt(prompt)}
-            onResolveReview={handleResolveReview}
-            resolvingReviewId={resolvingReviewId}
-            loading={loadingInitial}
-          />
-        </main>
+      {/* Right Workspace Column (TopBar + Main Canvas + Docked Rounded Copilot) */}
+      <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+        <TopBar
+          activeTab={activeTab}
+          selectedChannel={selectedChannel}
+          onClearChannel={() => setSelectedChannel("")}
+          onToggleSidebar={() => {
+            if (typeof window !== "undefined" && window.innerWidth < 1024) {
+              setMobileSidebarOpen((p) => !p);
+            } else {
+              setSidebarOpen((p) => !p);
+            }
+          }}
+          isRefreshing={isRefreshing}
+          onRefresh={() => void handleManualRefresh()}
+          onOpenCommandPalette={() => setPaletteOpen(true)}
+          copilotOpen={copilotOpen}
+          onToggleCopilot={() => {
+            if (typeof window !== "undefined" && window.innerWidth < 1024) {
+              setMobileCopilotOpen((p) => !p);
+            } else {
+              setCopilotOpen((p) => !p);
+            }
+          }}
+          pendingReviewsCount={summary?.pending_reviews_count ?? 0}
+        />
 
-        {/* Right: Persistent Desktop Glass-Box AI Copilot */}
-        {copilotOpen && (
-          <div className="hidden h-full w-[400px] shrink-0 lg:block xl:w-[450px]">
-            <CopilotPanel
-              turns={turns}
-              isAsking={isAsking}
-              onSendPrompt={(p) => void handleSendCopilotPrompt(p)}
-              onResetThread={handleResetCopilotThread}
-              onInspectOrder={(id) => setInspectedOrderId(id)}
-              liveReviewsById={liveReviewsById}
-              onResolveReview={handleResolveReview}
-              resolvingReviewId={resolvingReviewId}
-            />
+        {backendError && (
+          <div className="mx-4 mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/25 bg-amber-500/10 px-4 py-3 text-xs text-amber-600 dark:text-amber-400 sm:mx-6">
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="h-4 w-4 shrink-0" />
+              <span>
+                Cannot reach FastAPI backend at{" "}
+                <strong className="font-medium">{API_BASE_URL}</strong> (
+                {backendError}). It may be starting up.
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => void handleManualRefresh()}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-hairline bg-surface px-3 py-1.5 text-xs font-medium text-ink hover:bg-hover"
+            >
+              <RefreshCw className="h-3 w-3" />
+              <span>Retry</span>
+            </button>
           </div>
         )}
+
+        <div className="flex min-h-0 flex-1 overflow-hidden">
+          {/* Scrollable Main Dashboard Area */}
+          <main className="min-h-0 min-w-0 flex-1 overflow-y-auto">
+            {activeTab === "overview" ? (
+              <OverviewDashboard
+                summary={summary}
+                trends={trends}
+                discrepancies={discrepancies}
+                delayedData={delayedData}
+                lowStockItems={lowStockOverviewItems}
+                loading={loadingInitial}
+                onSelectTab={setActiveTab}
+                onSelectChannel={setSelectedChannel}
+                onInspectOrder={(id) => setInspectedOrderId(id)}
+                onAskCopilot={(prompt) => void handleSendCopilotPrompt(prompt)}
+              />
+            ) : (
+              <CommandCenter
+                activeTab={activeTab}
+                onSelectTab={setActiveTab}
+                selectedChannel={selectedChannel}
+                onSelectChannel={setSelectedChannel}
+                discrepancies={discrepancies}
+                delayedData={delayedData}
+                orders={orders}
+                inventory={inventory}
+                reviews={reviews}
+                orderStatusFilter={orderStatusFilter}
+                onOrderStatusFilterChange={setOrderStatusFilter}
+                orderSearch={orderSearch}
+                onOrderSearchChange={setOrderSearch}
+                lowStockOnly={lowStockOnly}
+                onLowStockOnlyChange={setLowStockOnly}
+                categoryFilter={categoryFilter}
+                onCategoryFilterChange={setCategoryFilter}
+                reviewStatusFilter={reviewStatusFilter}
+                onReviewStatusFilterChange={setReviewStatusFilter}
+                onInspectOrder={(id) => setInspectedOrderId(id)}
+                onAskCopilot={(prompt) => void handleSendCopilotPrompt(prompt)}
+                onResolveReview={handleResolveReview}
+                resolvingReviewId={resolvingReviewId}
+                loading={loadingInitial}
+              />
+            )}
+          </main>
+
+          {/* Docked Floating Rounded AI Copilot Panel */}
+          {copilotOpen && (
+            <div className="hidden h-full w-[380px] shrink-0 p-3 pl-0 lg:block xl:w-[410px]">
+              <CopilotPanel
+                turns={turns}
+                isAsking={isAsking}
+                onSendPrompt={(p) => void handleSendCopilotPrompt(p)}
+                onResetThread={handleResetCopilotThread}
+                onInspectOrder={(id) => setInspectedOrderId(id)}
+                liveReviewsById={liveReviewsById}
+                onResolveReview={handleResolveReview}
+                resolvingReviewId={resolvingReviewId}
+              />
+            </div>
+          )}
+        </div>
       </div>
 
-      {/* Mobile Copilot Slide-Over Sheet */}
+      {/* Mobile Copilot Overlay */}
       {mobileCopilotOpen && (
-        <div className="fixed inset-0 z-30 flex justify-end bg-black/50 lg:hidden">
-          <div className="h-full w-full max-w-md bg-surface">
+        <div className="fixed inset-0 z-40 flex justify-end bg-black/50 p-3 backdrop-blur-xs lg:hidden">
+          <div className="h-full w-full max-w-md">
             <CopilotPanel
               turns={turns}
               isAsking={isAsking}
@@ -402,7 +468,7 @@ export function OperationsWorkspace() {
         </div>
       )}
 
-      {/* Top-Layer Native <dialog> Overlays */}
+      {/* Slide-Over Order Inspector & Cmd+K Dialog */}
       <OrderDrawer
         orderId={inspectedOrderId}
         onClose={() => setInspectedOrderId(null)}

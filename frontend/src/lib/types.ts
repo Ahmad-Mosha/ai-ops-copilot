@@ -35,6 +35,22 @@ export interface DailyOpsSummary {
   channel_breakdown: ChannelBreakdownItem[];
 }
 
+export interface DailyTrendPoint {
+  day: string;
+  order_count: number;
+  revenue: number;
+  captured_revenue: number;
+  noon_revenue: number;
+  amazon_revenue: number;
+  website_revenue: number;
+  discrepancy_count: number;
+}
+
+export interface DailyTrendsResult {
+  days: number;
+  points: DailyTrendPoint[];
+}
+
 export interface PaymentDiscrepancyItem {
   order_id: number;
   channel: ChannelType;
@@ -205,6 +221,7 @@ export interface CopilotAuditLogRead {
 }
 
 export type ActiveTab =
+  | "overview"
   | "discrepancies"
   | "delays"
   | "orders"

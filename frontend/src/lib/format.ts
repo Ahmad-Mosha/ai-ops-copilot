@@ -1,8 +1,12 @@
-import type { ChannelType, DiscrepancyType } from "@/lib/types";
+import type { ActiveTab, ChannelType, DiscrepancyType } from "@/lib/types";
 
 const SAR_FORMATTER = new Intl.NumberFormat("en-US", {
   minimumFractionDigits: 2,
   maximumFractionDigits: 2,
+});
+
+const WHOLE_FORMATTER = new Intl.NumberFormat("en-US", {
+  maximumFractionDigits: 0,
 });
 
 const COMPACT_FORMATTER = new Intl.NumberFormat("en-US", {
@@ -17,6 +21,10 @@ export function formatMoney(amount: number, withCurrency = true): string {
   return withCurrency ? `${formatted} SAR` : formatted;
 }
 
+export function formatWholeMoney(amount: number): string {
+  return `${WHOLE_FORMATTER.format(Math.round(amount))} SAR`;
+}
+
 export function formatSignedDelta(delta: number): string {
   const sign = delta > 0 ? "+" : delta < 0 ? "−" : "";
   return `${sign}${SAR_FORMATTER.format(Math.abs(delta))} SAR`;
@@ -29,12 +37,22 @@ export function formatCompactMoney(amount: number): string {
 export function formatTimestamp(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
-  return date.toLocaleString("en-GB", {
+  return date.toLocaleString("en-US", {
     month: "short",
-    day: "2-digit",
+    day: "numeric",
     hour: "2-digit",
     minute: "2-digit",
     hour12: false,
+  });
+}
+
+export function formatShortDay(isoDate: string): string {
+  const date = new Date(`${isoDate}T00:00:00Z`);
+  if (Number.isNaN(date.getTime())) return isoDate;
+  return date.toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    timeZone: "UTC",
   });
 }
 
@@ -42,7 +60,7 @@ export function formatRelativeAge(iso: string): string {
   const diffMs = Date.now() - new Date(iso).getTime();
   if (Number.isNaN(diffMs)) return "";
   const mins = Math.floor(diffMs / 60000);
-  if (mins < 1) return "just now";
+  if (mins < 1) return "Just now";
   if (mins < 60) return `${mins}m ago`;
   const hrs = Math.floor(mins / 60);
   if (hrs < 24) return `${hrs}h ago`;
@@ -52,30 +70,70 @@ export function formatRelativeAge(iso: string): string {
 
 export function formatDelayReason(reason: string | null | undefined): string {
   if (!reason) return "—";
-  return reason.replace(/_/g, " ");
+  const words = reason.replace(/_/g, " ");
+  return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
 export function formatDiscrepancyLabel(type: DiscrepancyType): string {
   switch (type) {
     case "OVERCHARGED_DUPLICATE":
-      return "DUPLICATE CHARGE";
+      return "Duplicate charge";
     case "UNDERPAID":
-      return "UNDERPAID";
+      return "Underpaid";
     case "UNPAID":
-      return "UNPAID";
+      return "Unpaid";
   }
 }
 
-export function channelMonogram(channel: ChannelType | string): string {
+export function formatChannelName(channel: ChannelType | string): string {
   switch (channel) {
     case "noon":
-      return "N";
+      return "Noon";
     case "amazon":
-      return "A";
+      return "Amazon";
     case "website":
-      return "W";
+      return "Website";
     default:
-      return channel.slice(0, 1).toUpperCase();
+      return channel.charAt(0).toUpperCase() + channel.slice(1);
+  }
+}
+
+export function formatOrderStatus(status: string): string {
+  if (!status) return "—";
+  return status.charAt(0).toUpperCase() + status.slice(1);
+}
+
+export function formatTabTitle(tab: ActiveTab): string {
+  switch (tab) {
+    case "overview":
+      return "Overview";
+    case "discrepancies":
+      return "Payment Discrepancies";
+    case "delays":
+      return "SLA Delays";
+    case "orders":
+      return "Orders";
+    case "inventory":
+      return "Inventory";
+    case "reviews":
+      return "Review Queue";
+  }
+}
+
+export function formatToolLabel(toolName: string): string {
+  switch (toolName) {
+    case "get_daily_ops_summary":
+      return "Daily Operations Summary";
+    case "get_payment_discrepancies":
+      return "Payment Discrepancies Query";
+    case "get_delayed_orders":
+      return "Delayed Orders & SLA Query";
+    case "get_low_stock_items":
+      return "Low-Stock Inventory Query";
+    case "propose_manual_review":
+      return "Propose Manual Review";
+    default:
+      return toolName;
   }
 }
 

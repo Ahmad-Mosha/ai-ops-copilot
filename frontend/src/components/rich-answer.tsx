@@ -50,10 +50,10 @@ function renderInline(
           type="button"
           dir="ltr"
           onClick={() => onInspectOrder(orderId)}
-          className="mx-0.5 inline-flex items-center gap-0.5 border border-hairline bg-subtle px-1.5 py-0.2 font-mono text-[11px] font-medium tabular-nums text-ink transition-colors hover:border-ink hover:bg-invert hover:text-invert-fg"
+          className="mx-0.5 inline-flex items-center gap-0.5 rounded-md border border-hairline bg-subtle px-1.5 py-0.5 font-mono text-[11px] font-medium tabular-nums text-ink transition-colors hover:border-strong hover:bg-hover"
         >
           <span>#{orderId}</span>
-          <ArrowUpRight className="h-2.5 w-2.5 opacity-75" />
+          <ArrowUpRight className="h-2.5 w-2.5 text-ink-muted" />
         </button>
       );
     } else if (sku !== null) {
@@ -61,7 +61,7 @@ function renderInline(
         <span
           key={`${keyPrefix}-sku-${match.index}`}
           dir="ltr"
-          className="mx-0.5 inline-block border border-hairline bg-subtle px-1.5 py-0.2 font-mono text-[11px] font-medium text-ink"
+          className="mx-0.5 inline-block rounded-md border border-hairline bg-subtle px-1.5 py-0.5 font-mono text-[11px] font-medium text-ink"
         >
           {sku}
         </span>
@@ -81,7 +81,7 @@ function renderInline(
         <code
           key={`${keyPrefix}-c-${match.index}`}
           dir="ltr"
-          className="mx-0.5 border border-hairline bg-subtle px-1 py-0.2 font-mono text-[11px] text-ink"
+          className="mx-0.5 rounded-md border border-hairline bg-subtle px-1.5 py-0.5 text-[11px] text-ink"
         >
           {token.slice(1, -1)}
         </code>
@@ -93,8 +93,15 @@ function renderInline(
     ) {
       const inner = token.slice(1, -1);
       nodes.push(
-        <em key={`${keyPrefix}-em-${match.index}`} className="italic text-ink-muted">
-          {renderInline(inner, onInspectOrder, `${keyPrefix}-emi-${match.index}`)}
+        <em
+          key={`${keyPrefix}-em-${match.index}`}
+          className="italic text-ink-muted"
+        >
+          {renderInline(
+            inner,
+            onInspectOrder,
+            `${keyPrefix}-emi-${match.index}`
+          )}
         </em>
       );
     } else {
@@ -121,8 +128,7 @@ function isTableSeparator(line: string): boolean {
   if (!trimmed.includes("|") && !trimmed.includes("-")) return false;
   const cells = splitTableRow(trimmed);
   return (
-    cells.length > 0 &&
-    cells.every((cell) => /^:?-{2,}:?$/.test(cell))
+    cells.length > 0 && cells.every((cell) => /^:?-{2,}:?$/.test(cell))
   );
 }
 
@@ -141,7 +147,6 @@ export function RichAnswer({ content, onInspectOrder }: RichAnswerProps) {
       continue;
     }
 
-    // 1. Fenced code block
     if (trimmed.startsWith("```")) {
       const codeLines: string[] = [];
       i += 1;
@@ -154,7 +159,7 @@ export function RichAnswer({ content, onInspectOrder }: RichAnswerProps) {
         <pre
           key={`code-${i}`}
           dir="ltr"
-          className="overflow-x-auto border border-hairline bg-subtle p-3 font-mono text-[11px] leading-relaxed text-ink"
+          className="overflow-x-auto rounded-xl border border-hairline bg-subtle p-3 font-mono text-[11px] leading-relaxed text-ink"
         >
           <code>{codeLines.join("\n")}</code>
         </pre>
@@ -162,7 +167,6 @@ export function RichAnswer({ content, onInspectOrder }: RichAnswerProps) {
       continue;
     }
 
-    // 2. Markdown Table
     if (
       trimmed.includes("|") &&
       i + 1 < lines.length &&
@@ -183,15 +187,15 @@ export function RichAnswer({ content, onInspectOrder }: RichAnswerProps) {
       blocks.push(
         <div
           key={`tbl-${i}`}
-          className="my-2 overflow-x-auto border border-hairline bg-canvas"
+          className="my-2 overflow-x-auto rounded-xl border border-hairline bg-surface"
         >
-          <table className="w-full border-collapse text-[11px]">
-            <thead className="border-b border-hairline bg-subtle font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+          <table className="w-full border-collapse text-xs">
+            <thead className="border-b border-hairline bg-subtle/60 text-[11px] text-ink-muted">
               <tr>
                 {headers.map((h, hIdx) => (
                   <th
                     key={hIdx}
-                    className={`px-2.5 py-2 font-medium ${
+                    className={`px-3 py-2 font-medium ${
                       isRtl ? "text-right" : "text-left"
                     }`}
                   >
@@ -202,11 +206,11 @@ export function RichAnswer({ content, onInspectOrder }: RichAnswerProps) {
             </thead>
             <tbody className="divide-y divide-hairline">
               {rows.map((cells, rIdx) => (
-                <tr key={rIdx} className="hover:bg-hover/50">
+                <tr key={rIdx} className="hover:bg-hover/40">
                   {headers.map((_, cIdx) => (
                     <td
                       key={cIdx}
-                      className="px-2.5 py-2 align-top text-ink-secondary tabular-nums"
+                      className="px-3 py-2 align-top text-ink-secondary tabular-nums"
                     >
                       {renderInline(
                         cells[cIdx] ?? "",
@@ -224,14 +228,13 @@ export function RichAnswer({ content, onInspectOrder }: RichAnswerProps) {
       continue;
     }
 
-    // 3. Headings
     const headingMatch = trimmed.match(/^(#{1,4})\s+(.+)$/);
     if (headingMatch) {
       const titleText = headingMatch[2];
       blocks.push(
         <h3
           key={`h-${i}`}
-          className="mt-3 first:mt-0 text-xs font-semibold tracking-tight text-ink"
+          className="mt-3 first:mt-0 text-[13px] font-semibold tracking-tight text-ink"
         >
           {renderInline(titleText, onInspectOrder, `h-${i}`)}
         </h3>
@@ -240,7 +243,6 @@ export function RichAnswer({ content, onInspectOrder }: RichAnswerProps) {
       continue;
     }
 
-    // 4. Unordered or Ordered List
     if (/^([-*•]|\d+\.)\s+/.test(trimmed)) {
       const items: string[] = [];
       while (i < lines.length && /^([-*•]|\d+\.)\s+/.test(lines[i].trim())) {
@@ -250,7 +252,7 @@ export function RichAnswer({ content, onInspectOrder }: RichAnswerProps) {
       blocks.push(
         <ul
           key={`ul-${i}`}
-          className={`space-y-1.5 text-xs leading-relaxed text-ink-secondary ${
+          className={`space-y-1.5 text-[13px] leading-relaxed text-ink-secondary ${
             isRtl ? "pr-4" : "pl-4"
           } list-disc`}
         >
@@ -264,18 +266,16 @@ export function RichAnswer({ content, onInspectOrder }: RichAnswerProps) {
       continue;
     }
 
-    // 5. Horizontal Rule
     if (/^---+$/.test(trimmed)) {
       blocks.push(<hr key={`hr-${i}`} className="border-hairline" />);
       i += 1;
       continue;
     }
 
-    // 6. Standard Paragraph
     blocks.push(
       <p
         key={`p-${i}`}
-        className="text-xs leading-relaxed text-ink-secondary"
+        className="text-[13px] leading-relaxed text-ink-secondary"
       >
         {renderInline(trimmed, onInspectOrder, `p-${i}`)}
       </p>

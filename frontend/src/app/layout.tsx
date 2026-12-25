@@ -1,41 +1,48 @@
 import type { Metadata } from "next";
-import { Geist, Geist_Mono, IBM_Plex_Sans_Arabic } from "next/font/google";
+import {
+  IBM_Plex_Sans_Arabic,
+  Inter,
+  JetBrains_Mono,
+} from "next/font/google";
 import "./globals.css";
 
-const geistSans = Geist({
-  variable: "--font-geist-sans",
+const inter = Inter({
+  variable: "--font-inter",
   subsets: ["latin"],
+  display: "swap",
 });
 
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
+const jetbrainsMono = JetBrains_Mono({
+  variable: "--font-jetbrains-mono",
   subsets: ["latin"],
+  display: "swap",
 });
 
 const plexArabic = IBM_Plex_Sans_Arabic({
   variable: "--font-arabic",
   subsets: ["arabic"],
   weight: ["400", "500", "600"],
+  display: "swap",
 });
 
 export const metadata: Metadata = {
-  title: "MONOLITH // AI Operations Copilot",
+  title: "OpsCopilot — E-Commerce Operations Command Center",
   description:
-    "Multi-channel e-commerce Operations Command Center & SQL-grounded Glass-Box AI Operations Copilot.",
+    "Multi-channel e-commerce Operations Command Center and SQL-grounded AI Operations Copilot.",
 };
 
 const THEME_INIT_SCRIPT = `
 try {
   var saved = localStorage.getItem("color-scheme");
+  var resolved = (saved === "light" || saved === "dark")
+    ? saved
+    : (window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
+  document.documentElement.dataset.theme = resolved;
   var meta = document.querySelector('meta[name="color-scheme"]');
-  if (saved === "light" || saved === "dark") {
-    if (meta) meta.content = saved;
-    document.documentElement.dataset.theme = saved;
-  } else {
-    if (meta) meta.content = "light dark";
-    delete document.documentElement.dataset.theme;
-  }
-} catch (_) {}
+  if (meta) meta.content = resolved;
+} catch (_) {
+  document.documentElement.dataset.theme = "dark";
+}
 `;
 
 export default function RootLayout({
@@ -46,16 +53,15 @@ export default function RootLayout({
   return (
     <html
       lang="en"
+      data-theme="dark"
       suppressHydrationWarning
-      className={`${geistSans.variable} ${geistMono.variable} ${plexArabic.variable} h-full antialiased`}
+      className={`${inter.variable} ${jetbrainsMono.variable} ${plexArabic.variable} h-full antialiased`}
     >
       <head>
-        <meta name="color-scheme" content="light dark" />
+        <meta name="color-scheme" content="dark light" />
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>
-      <body className="h-full bg-canvas text-ink selection:bg-invert selection:text-invert-fg">
-        {children}
-      </body>
+      <body className="h-full bg-shell text-ink">{children}</body>
     </html>
   );
 }
