@@ -1,0 +1,180 @@
+from dataclasses import dataclass, field
+from typing import Any
+
+from httpx import AsyncClient
+from sqlalchemy import text
+
+from app.copilot.orchestrator import run_copilot_turn
+from app.core.database import AsyncSessionLocal
+
+
+@dataclass
+class FakeFunctionCallStep:
+    id: str
+    name: str
+    arguments: dict[str, Any]
+    type: str = "function_call"
+
+
+@dataclass
+class FakeInteraction:
+    id: str
+    steps: list[Any] = field(default_factory=list)
+    output_text: str | None = None
+
+
+class ScriptedInteractionsAPI:
+    def __init__(self, responses: list[FakeInteraction]) -> None:
+        self._responses = list(responses)
+        self.calls: list[dict[str, Any]] = []
+
+    async def create(self, **kwargs: Any) -> FakeInteraction:
+        self.calls.append(kwargs)
+        return self._responses.pop(0)
+
+
+async def test_multi_step_tool_chaining_and_audit_logging(client: AsyncClient) -> None:
+    created_review_id: int | None = None
+    created_audit_id: int | None = None
+
+    scripted = ScriptedInteractionsAPI(
+        [
+            # Hop 1: Model calls two read-only SQL tools in parallel
+            FakeInteraction(
+                id="int_step_1",
+                steps=[
+                    FakeFunctionCallStep(
+                        id="call_1",
+                        name="get_delayed_orders",
+                        arguments={"channel": "noon", "group_by_reason": True},
+                    ),
+                    FakeFunctionCallStep(
+                        id="call_2",
+                        name="get_low_stock_items",
+                        arguments={"category": "Electronics"},
+                    ),
+                ],
+            ),
+            # Hop 2: Model chains into proposing a manual review (even passing "#1005" string)
+            FakeInteraction(
+                id="int_step_2",
+                steps=[
+                    FakeFunctionCallStep(
+                        id="call_3",
+                        name="propose_manual_review",
+                        arguments={
+                            "order_id": "#1005",
+                            "reason": "Escalated during Noon stockout & SLA audit.",
+                        },
+                    )
+                ],
+            ),
+            # Hop 3: Model produces final operational summary
+            FakeInteraction(
+                id="int_step_3",
+                steps=[],
+                output_text=(
+                    "Found Noon SLA delays tied to `SKU-ELC-001` (0 stock) and proposed "
+                    "review for `#1005` awaiting your approval."
+                ),
+            ),
+        ]
+    )
+
+    try:
+        response = await run_copilot_turn(
+            question="Check Noon delayed orders, Electronics stockouts, and flag #1005.",
+            interactions_api=scripted,
+        )
+        created_audit_id = response.audit_log_id
+
+        assert response.language == "en"
+        assert response.interaction_id == "int_step_3"
+        assert response.steps_taken == 3
+        assert len(response.tool_traces) == 3
+
+        assert response.tool_traces[0].tool_name == "get_delayed_orders"
+        assert response.tool_traces[0].rows_returned > 0
+        assert response.tool_traces[0].is_error is False
+
+        assert response.tool_traces[1].tool_name == "get_low_stock_items"
+        assert response.tool_traces[1].rows_returned == 2
+
+        assert response.tool_traces[2].tool_name == "propose_manual_review"
+        assert response.tool_traces[2].is_error is False
+
+        assert len(response.proposed_reviews) == 1
+        assert response.proposed_reviews[0].order_id == 1005
+        assert response.proposed_reviews[0].status == "proposed"
+        created_review_id = response.proposed_reviews[0].id
+
+        # Verify audit log endpoint exposes the recorded turn
+        logs_resp = await client.get("/api/copilot/audit-logs", params={"limit": 5})
+        assert logs_resp.status_code == 200
+        logs = logs_resp.json()
+        matching = next(row for row in logs if row["id"] == created_audit_id)
+        assert len(matching["tools_called"]) == 3
+
+    finally:
+        async with AsyncSessionLocal() as session:
+            async with session.begin():
+                if created_review_id is not None:
+                    await session.execute(
+                        text("DELETE FROM manual_reviews WHERE id = :id"),
+                        {"id": created_review_id},
+                    )
+                if created_audit_id is not None:
+                    await session.execute(
+                        text("DELETE FROM copilot_audit_logs WHERE id = :id"),
+                        {"id": created_audit_id},
+                    )
+
+
+async def test_graceful_tool_error_feedback_and_arabic_detection() -> None:
+    created_audit_id: int | None = None
+
+    scripted = ScriptedInteractionsAPI(
+        [
+            FakeInteraction(
+                id="ar_hop_1",
+                steps=[
+                    FakeFunctionCallStep(
+                        id="call_bad_order",
+                        name="propose_manual_review",
+                        arguments={"order_id": 999999, "reason": "فحص طلب غير موجود"},
+                    )
+                ],
+            ),
+            FakeInteraction(
+                id="ar_hop_2",
+                steps=[],
+                output_text="الطلب رقم `#999999` غير موجود في قاعدة البيانات.",
+            ),
+        ]
+    )
+
+    try:
+        res = await run_copilot_turn(
+            question="قم بمراجعة الطلب رقم 999999",
+            interactions_api=scripted,
+        )
+        created_audit_id = res.audit_log_id
+
+        assert res.language == "ar"
+        assert len(res.tool_traces) == 1
+        assert res.tool_traces[0].is_error is True
+        assert "999999" in (res.tool_traces[0].error_message or "")
+        assert res.proposed_reviews == []
+
+        # Verify hop 2 received is_error=True in function_result
+        second_call_input = scripted.calls[1]["input"]
+        assert second_call_input[0]["is_error"] is True
+
+    finally:
+        if created_audit_id is not None:
+            async with AsyncSessionLocal() as session:
+                async with session.begin():
+                    await session.execute(
+                        text("DELETE FROM copilot_audit_logs WHERE id = :id"),
+                        {"id": created_audit_id},
+                    )
