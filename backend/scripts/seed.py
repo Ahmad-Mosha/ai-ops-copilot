@@ -336,7 +336,7 @@ def _pick_items(
     return items, _money(total)
 
 
-async def seed_database() -> None:
+async def seed_database(*, dispose_engine: bool = True) -> None:
     rng = random.Random(42)
     now = datetime.now(UTC).replace(microsecond=0)
     today_start = now.replace(hour=0, minute=0, second=0)
@@ -789,7 +789,8 @@ async def seed_database() -> None:
             ]
             session.add_all(audit_logs)
 
-    await engine.dispose()
+    if dispose_engine:
+        await engine.dispose()
 
     id_span = f"{all_orders[0].id}..{all_orders[-1].id}"
     print(

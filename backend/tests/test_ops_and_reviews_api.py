@@ -9,6 +9,9 @@ async def test_health_check(client: AsyncClient) -> None:
     assert resp.status_code == 200
     assert resp.json() == {"status": "ok", "database": "connected"}
 
+    head_resp = await client.head("/api/health")
+    assert head_resp.status_code == 200
+
 
 async def test_daily_ops_summary_metrics(client: AsyncClient) -> None:
     resp = await client.get("/api/ops/summary")

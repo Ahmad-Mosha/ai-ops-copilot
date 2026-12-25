@@ -10,14 +10,20 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.router import api_router
 from app.core.config import get_settings
-from app.core.database import engine, get_readonly_db
+from app.core.database import AsyncSessionLocal, engine, get_readonly_db
 from app.core.exceptions import AppError
+from scripts.seed import seed_database
 
 settings = get_settings()
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    # Auto-seed once on fresh cloud databases (e.g. first Render + Supabase boot)
+    async with AsyncSessionLocal() as session:
+        order_count = (await session.execute(text("SELECT COUNT(*) FROM orders"))).scalar_one()
+    if order_count == 0:
+        await seed_database(dispose_engine=False)
     yield
     await engine.dispose()
 
@@ -46,7 +52,7 @@ async def handle_app_error(_: Request, exc: AppError) -> JSONResponse:
     )
 
 
-@app.get("/api/health", tags=["System"])
+@app.api_route("/api/health", methods=["GET", "HEAD"], tags=["System"])
 async def health_check(
     session: Annotated[AsyncSession, Depends(get_readonly_db)],
 ) -> dict[str, str]:
