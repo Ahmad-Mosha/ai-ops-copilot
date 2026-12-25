@@ -1,37 +1,38 @@
-# AI Operations Copilot
+# AI Operations Copilot (`MONOLITH // OPS COMMAND`)
 
-Multi-channel e-commerce **Operations Command Center** (`noon`, `amazon`, `website`) paired with a glass-box **AI Operations Copilot** that queries live PostgreSQL metrics through deterministic backend SQL tools, surfaces full execution traces, and enforces human-in-the-loop approval for operational mutations.
+Multi-channel e-commerce **Operations Command Center** (`noon`, `amazon`, `website`) paired with a glass-box **AI Operations Copilot** that answers operational questions in **English & Arabic** using deterministic PostgreSQL tools, exposes full SQL execution traces (`ms` latency + row counts), and enforces human-in-the-loop approval cards for operational mutations.
 
-## Core Design Guardrails
+## Core Engineering Guardrails
 
-- **Zero Hallucinated Metrics:** The LLM never touches PostgreSQL directly and never estimates figures. All operational questions resolve through typed, parameterized SQL tools shared with the Command Center REST API.
-- **Database-Enforced Safety:** Monetary columns use `NUMERIC(10, 2)` (`Decimal`), timestamps use `TIMESTAMPTZ` (UTC), and read-only Copilot tools run inside `SET LOCAL TRANSACTION READ ONLY` with `statement_timeout` and clamped `LIMIT` bounds.
-- **Human-in-the-Loop Writes:** `propose_manual_review` only creates a `proposed` record; state transitions to `approved` or `rejected` require explicit operator action.
-- **No LangChain / No RAG:** Direct `google-genai` SDK integration with an explicit `MAX_STEPS` tool-execution loop and full latency/row audit logging.
+- **Zero Hallucinated Metrics:** The LLM never touches PostgreSQL directly and never estimates numbers. Both the Command Center REST endpoints and the AI Copilot tools execute the exact same parameterized SQL query layer.
+- **Database-Enforced Safety:** Monetary columns use `NUMERIC(10, 2)` (`Decimal`), timestamps use `TIMESTAMPTZ` (UTC), and read-only Copilot tools run inside `SET LOCAL TRANSACTION READ ONLY` with `statement_timeout = 3000ms` and clamped `LIMIT` bounds.
+- **Human-in-the-Loop Writes:** `propose_manual_review` creates a `proposed` review ticket (`SELECT ... FOR UPDATE` + partial unique index idempotency); transitions to `approved` or `rejected` require explicit human sign-off via `POST /api/reviews/{id}/approve` or `/reject`.
+- **No LangChain / No RAG:** Direct `google-genai` SDK integration (`gemini-helium`) with an explicit `MAX_STEPS` multi-step tool loop and immutable `copilot_audit_logs` persistence.
 
-## Monorepo Layout
+## Tech Stack
 
-```text
-ai-ops-copilot/
-├── docker-compose.yml     # PostgreSQL 16 service
-├── .env.example           # Environment template
-├── backend/               # FastAPI + SQLAlchemy 2.0 Async + Alembic + Pydantic v2
-└── frontend/              # Next.js (App Router) + TypeScript + Tailwind CSS
-```
+- **Backend:** Python 3.12+ · FastAPI · Pydantic v2 · SQLAlchemy 2.0 (`asyncio` + `asyncpg`) · Alembic · PostgreSQL 16 · `google-genai`
+- **Frontend:** Next.js (App Router) · TypeScript · Tailwind CSS v4 · Framer Motion · Lucide Icons
 
-## Quickstart (Database & Seed)
+## Local Quickstart
 
 ```bash
 # 1. Start PostgreSQL 16
 docker compose up -d
 
-# 2. Set up Python environment
+# 2. Configure & seed backend (Port 8000)
 cd backend
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -e ".[dev]"
-
-# 3. Run Alembic migrations & seed operational dataset
 alembic upgrade head
 python -m scripts.seed
+uvicorn app.main:app --reload --port 8000
+
+# 3. Start frontend Command Center (Port 3000)
+cd ../frontend
+npm install
+npm run dev
 ```
+
+Open `http://localhost:3000` for the Operations Command Center & Copilot (`http://localhost:8000/docs` for OpenAPI Swagger UI).
