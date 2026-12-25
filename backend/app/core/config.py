@@ -23,6 +23,10 @@ class Settings(BaseSettings):
 
     gemini_api_key: str = Field(default="", alias="GEMINI_API_KEY")
     gemini_model: str = Field(default="gemini-helium", alias="GEMINI_MODEL")
+    gemini_thinking_level: str = Field(default="minimal", alias="GEMINI_THINKING_LEVEL")
+    gemini_timeout_seconds: float = Field(
+        default=45.0, ge=5.0, le=180.0, alias="GEMINI_TIMEOUT_SECONDS"
+    )
     copilot_max_steps: int = Field(default=5, ge=1, le=10, alias="COPILOT_MAX_STEPS")
 
     db_statement_timeout_ms: int = Field(

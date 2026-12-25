@@ -14,3 +14,11 @@ class NotFoundError(AppError):
 
 class ConflictError(AppError):
     status_code = 409
+
+
+class UpstreamAIError(AppError):
+    status_code = 502
+
+
+class ServiceUnavailableError(AppError):
+    status_code = 503
