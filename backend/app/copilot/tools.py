@@ -13,8 +13,8 @@ from app.schemas.review import ManualReviewRead
 from app.services.ops_queries import (
     fetch_daily_ops_summary,
     fetch_delayed_orders,
-    fetch_low_stock_items,
-    fetch_payment_discrepancies,
+    fetch_low_stock_items_with_total,
+    fetch_payment_discrepancies_with_total,
 )
 from app.services.review_service import propose_review
 
@@ -213,15 +213,26 @@ async def execute_copilot_tool(
         if tool_name == "get_payment_discrepancies":
             parsed = PaymentDiscrepanciesArgs.model_validate(args_dict)
             async for session in get_readonly_db():
-                items = await fetch_payment_discrepancies(
+                items, total_count = await fetch_payment_discrepancies_with_total(
                     session,
                     channel=parsed.channel,
                     days=parsed.days,
                 )
             dumped = [item.model_dump(mode="json") for item in items]
-            payload: dict[str, Any] = {"count": len(dumped), "discrepancies": dumped}
+            truncated = total_count > len(dumped)
+            payload: dict[str, Any] = {
+                "total_count": total_count,
+                "returned_count": len(dumped),
+                "truncated": truncated,
+                "discrepancies": dumped,
+            }
             rows_returned = len(dumped)
-            preview: Any = {"count": len(dumped), "sample": dumped[:5]}
+            preview: Any = {
+                "total_count": total_count,
+                "returned_count": len(dumped),
+                "truncated": truncated,
+                "sample": dumped[:5],
+            }
             proposed: ManualReviewRead | None = None
 
         elif tool_name == "get_delayed_orders":
@@ -233,27 +244,48 @@ async def execute_copilot_tool(
                     min_hours_overdue=parsed_delay.min_hours_overdue,
                     group_by_reason=parsed_delay.group_by_reason,
                 )
-            payload = delay_res.model_dump(mode="json")
-            rows_returned = len(delay_res.orders)
+            dumped_delay = delay_res.model_dump(mode="json")
+            returned_orders = len(delay_res.orders)
+            truncated = delay_res.total_delayed > returned_orders
+            payload = {
+                **dumped_delay,
+                "total_count": delay_res.total_delayed,
+                "returned_count": returned_orders,
+                "truncated": truncated,
+            }
+            rows_returned = returned_orders
             preview = {
                 "total_delayed": delay_res.total_delayed,
-                "reason_breakdown": payload["reason_breakdown"],
-                "sample_orders": payload["orders"][:5],
+                "returned_count": returned_orders,
+                "truncated": truncated,
+                "reason_breakdown": dumped_delay["reason_breakdown"],
+                "sample_orders": dumped_delay["orders"][:5],
             }
             proposed = None
 
         elif tool_name == "get_low_stock_items":
             parsed_stock = LowStockArgs.model_validate(args_dict)
             async for session in get_readonly_db():
-                stock_items = await fetch_low_stock_items(
+                stock_items, total_count = await fetch_low_stock_items_with_total(
                     session,
                     category=parsed_stock.category,
                     low_stock_only=True,
                 )
             dumped_stock = [item.model_dump(mode="json") for item in stock_items]
-            payload = {"count": len(dumped_stock), "items": dumped_stock}
+            truncated = total_count > len(dumped_stock)
+            payload = {
+                "total_count": total_count,
+                "returned_count": len(dumped_stock),
+                "truncated": truncated,
+                "items": dumped_stock,
+            }
             rows_returned = len(dumped_stock)
-            preview = {"count": len(dumped_stock), "items": dumped_stock[:6]}
+            preview = {
+                "total_count": total_count,
+                "returned_count": len(dumped_stock),
+                "truncated": truncated,
+                "items": dumped_stock[:6],
+            }
             proposed = None
 
         elif tool_name == "get_daily_ops_summary":

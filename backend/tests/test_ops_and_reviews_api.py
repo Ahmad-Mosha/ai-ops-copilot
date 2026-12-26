@@ -1,7 +1,11 @@
 from httpx import AsyncClient
 from sqlalchemy import text
 
-from app.core.database import AsyncSessionLocal
+from app.core.database import AsyncSessionLocal, get_readonly_db
+from app.services.ops_queries import (
+    fetch_low_stock_items_with_total,
+    fetch_payment_discrepancies_with_total,
+)
 
 
 async def test_health_check(client: AsyncClient) -> None:
@@ -125,6 +129,33 @@ async def test_low_stock_inventory_and_stockout_impact(client: AsyncClient) -> N
     beauty_items = beauty_resp.json()
     assert len(beauty_items) == 1
     assert beauty_items[0]["sku"] == "SKU-BTY-001"
+
+
+async def test_window_count_preserves_true_total_when_limited() -> None:
+    async for session in get_readonly_db():
+        disc_items, disc_total = await fetch_payment_discrepancies_with_total(
+            session,
+            limit=5,
+        )
+        assert len(disc_items) == 5
+        assert disc_total == 22
+
+        stock_items, stock_total = await fetch_low_stock_items_with_total(
+            session,
+            low_stock_only=True,
+            limit=2,
+        )
+        assert len(stock_items) == 2
+        assert stock_total == 6
+
+        empty_items, empty_total = await fetch_low_stock_items_with_total(
+            session,
+            category="NonExistentCategory",
+            low_stock_only=True,
+            limit=5,
+        )
+        assert empty_items == []
+        assert empty_total == 0
 
 
 async def test_orders_list_and_forensics_drawer_endpoint(client: AsyncClient) -> None:

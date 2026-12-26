@@ -265,12 +265,12 @@ async def fetch_daily_trends(
     )
 
 
-async def fetch_payment_discrepancies(
+async def fetch_payment_discrepancies_with_total(
     session: AsyncSession,
     channel: str | None = None,
     days: int | None = None,
     limit: int | None = None,
-) -> list[PaymentDiscrepancyItem]:
+) -> tuple[list[PaymentDiscrepancyItem], int]:
     row_limit = clamp_limit(limit)
     since: datetime | None = None
     if days is not None and days > 0:
@@ -311,7 +311,8 @@ async def fetch_payment_discrepancies(
                 WHERE mr.order_id = o.id
                   AND mr.status IN ('proposed', 'approved')
             ) AS has_active_review,
-            o.created_at
+            o.created_at,
+            COUNT(*) OVER() AS total_matching_count
         FROM orders o
         LEFT JOIN payment_rollup pr ON pr.order_id = o.id
         WHERE o.status != 'cancelled'
@@ -340,6 +341,8 @@ async def fetch_payment_discrepancies(
         .all()
     )
 
+    total_count = int(rows[0]["total_matching_count"]) if rows else 0
+
     results: list[PaymentDiscrepancyItem] = []
     for row in rows:
         order_total = Decimal(row["order_total"])
@@ -364,7 +367,22 @@ async def fetch_payment_discrepancies(
                 created_at=row["created_at"],
             )
         )
-    return results
+    return results, total_count
+
+
+async def fetch_payment_discrepancies(
+    session: AsyncSession,
+    channel: str | None = None,
+    days: int | None = None,
+    limit: int | None = None,
+) -> list[PaymentDiscrepancyItem]:
+    items, _ = await fetch_payment_discrepancies_with_total(
+        session,
+        channel=channel,
+        days=days,
+        limit=limit,
+    )
+    return items
 
 
 async def fetch_delayed_orders(
@@ -496,12 +514,12 @@ async def fetch_delayed_orders(
     )
 
 
-async def fetch_low_stock_items(
+async def fetch_low_stock_items_with_total(
     session: AsyncSession,
     category: str | None = None,
     low_stock_only: bool = True,
     limit: int | None = None,
-) -> list[LowStockItem]:
+) -> tuple[list[LowStockItem], int]:
     row_limit = clamp_limit(limit)
     now = datetime.now(UTC)
     clean_category = category.strip() if category and category.strip() else None
@@ -528,7 +546,8 @@ async def fetch_low_stock_items(
             GREATEST(i.reorder_level - i.quantity, 0) AS shortage_units,
             (i.quantity = 0) AS is_out_of_stock,
             i.cost,
-            COALESCE(dsi.impacted_delayed_orders, 0) AS impacted_delayed_orders
+            COALESCE(dsi.impacted_delayed_orders, 0) AS impacted_delayed_orders,
+            COUNT(*) OVER() AS total_matching_count
         FROM inventory i
         LEFT JOIN delayed_sku_impact dsi ON dsi.product_id = i.id
         WHERE (NOT :low_stock_only OR i.quantity <= i.reorder_level)
@@ -563,7 +582,9 @@ async def fetch_low_stock_items(
         .all()
     )
 
-    return [
+    total_count = int(rows[0]["total_matching_count"]) if rows else 0
+
+    items = [
         LowStockItem(
             id=int(row["id"]),
             sku=row["sku"],
@@ -578,6 +599,22 @@ async def fetch_low_stock_items(
         )
         for row in rows
     ]
+    return items, total_count
+
+
+async def fetch_low_stock_items(
+    session: AsyncSession,
+    category: str | None = None,
+    low_stock_only: bool = True,
+    limit: int | None = None,
+) -> list[LowStockItem]:
+    items, _ = await fetch_low_stock_items_with_total(
+        session,
+        category=category,
+        low_stock_only=low_stock_only,
+        limit=limit,
+    )
+    return items
 
 
 async def fetch_orders_list(

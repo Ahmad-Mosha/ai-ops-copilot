@@ -1,11 +1,14 @@
 from dataclasses import dataclass, field
 from typing import Any
 
+import pytest
 from httpx import AsyncClient
 from sqlalchemy import text
 
 from app.copilot.orchestrator import run_copilot_turn
+from app.copilot.tools import execute_copilot_tool
 from app.core.database import AsyncSessionLocal
+from app.services import ops_queries
 
 
 @dataclass
@@ -178,3 +181,23 @@ async def test_graceful_tool_error_feedback_and_arabic_detection() -> None:
                         text("DELETE FROM copilot_audit_logs WHERE id = :id"),
                         {"id": created_audit_id},
                     )
+
+
+async def test_copilot_tool_reports_total_count_and_truncated_flag(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(ops_queries.settings, "db_read_tool_default_limit", 5)
+
+    disc_outcome = await execute_copilot_tool(1, "get_payment_discrepancies", {})
+    assert disc_outcome.trace.is_error is False
+    assert disc_outcome.payload["total_count"] == 22
+    assert disc_outcome.payload["returned_count"] == 5
+    assert disc_outcome.payload["truncated"] is True
+    assert len(disc_outcome.payload["discrepancies"]) == 5
+
+    stock_outcome = await execute_copilot_tool(1, "get_low_stock_items", {})
+    assert stock_outcome.trace.is_error is False
+    assert stock_outcome.payload["total_count"] == 6
+    assert stock_outcome.payload["returned_count"] == 5
+    assert stock_outcome.payload["truncated"] is True
+    assert len(stock_outcome.payload["items"]) == 5
