@@ -343,12 +343,14 @@ async def seed_database(*, dispose_engine: bool = True) -> None:
 
     def recent_timestamp(is_today: bool, min_days_ago: int = 1, max_days_ago: int = 13) -> datetime:
         if is_today:
-            elapsed_seconds = max(int((now - today_start).total_seconds()), 600)
-            offset = rng.randint(120, elapsed_seconds - 60)
-            return now - timedelta(seconds=offset)
+            elapsed_seconds = int((now - today_start).total_seconds())
+            if elapsed_seconds <= 1:
+                return today_start
+            offset = rng.randint(0, elapsed_seconds - 1)
+            return today_start + timedelta(seconds=offset)
         days_back = rng.randint(min_days_ago, max_days_ago)
-        seconds_back = rng.randint(0, 86399)
-        return now - timedelta(days=days_back, seconds=seconds_back)
+        day_start = today_start - timedelta(days=days_back)
+        return day_start + timedelta(seconds=rng.randint(0, 86399))
 
     async with AsyncSessionLocal() as session:
         async with session.begin():
