@@ -1,9 +1,10 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Path, Query, status
+from fastapi import APIRouter, Depends, Path, Query, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db, get_readonly_db
+from app.core.rate_limit import review_write_rate_limiter
 from app.schemas.review import (
     ManualReviewProposalResult,
     ManualReviewProposeRequest,
@@ -34,8 +35,10 @@ async def get_manual_reviews(
 )
 async def create_proposed_review(
     payload: ManualReviewProposeRequest,
+    request: Request,
     session: WriteDB,
 ) -> ManualReviewProposalResult:
+    review_write_rate_limiter.check(request)
     return await propose_review(
         session,
         order_id=payload.order_id,
@@ -45,15 +48,19 @@ async def create_proposed_review(
 
 @router.post("/{review_id}/approve", response_model=ManualReviewRead)
 async def approve_manual_review(
+    request: Request,
     session: WriteDB,
     review_id: Annotated[int, Path(ge=1)],
 ) -> ManualReviewRead:
+    review_write_rate_limiter.check(request)
     return await resolve_review(session, review_id=review_id, target_status="approved")
 
 
 @router.post("/{review_id}/reject", response_model=ManualReviewRead)
 async def reject_manual_review(
+    request: Request,
     session: WriteDB,
     review_id: Annotated[int, Path(ge=1)],
 ) -> ManualReviewRead:
+    review_write_rate_limiter.check(request)
     return await resolve_review(session, review_id=review_id, target_status="rejected")
