@@ -1,7 +1,14 @@
-from httpx import AsyncClient
-from sqlalchemy import text
+import asyncio
 
-from app.core.database import AsyncSessionLocal, get_readonly_db
+import pytest
+from fastapi import HTTPException
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy import text
+from starlette.requests import Request
+
+from app.core.database import AsyncSessionLocal, readonly_session
+from app.core.rate_limit import SlidingWindowRateLimiter, review_write_rate_limiter
+from app.main import app
 from app.services.ops_queries import (
     fetch_low_stock_items_with_total,
     fetch_payment_discrepancies_with_total,
@@ -132,7 +139,7 @@ async def test_low_stock_inventory_and_stockout_impact(client: AsyncClient) -> N
 
 
 async def test_window_count_preserves_true_total_when_limited() -> None:
-    async for session in get_readonly_db():
+    async with readonly_session() as session:
         disc_items, disc_total = await fetch_payment_discrepancies_with_total(
             session,
             limit=5,
@@ -243,3 +250,165 @@ async def test_human_in_the_loop_review_lifecycle(client: AsyncClient) -> None:
                         text("DELETE FROM manual_reviews WHERE id = ANY(:ids)"),
                         {"ids": created_review_ids},
                     )
+
+
+async def test_concurrent_double_approval_allows_only_one_winner(client: AsyncClient) -> None:
+    created_review_id: int | None = None
+
+    try:
+        prop = await client.post(
+            "/api/reviews/propose",
+            json={
+                "order_id": 1004,
+                "reason": "Concurrency race check for simultaneous human approval.",
+            },
+        )
+        assert prop.status_code == 201
+        created_review_id = prop.json()["review"]["id"]
+
+        transport_a = ASGITransport(app=app)
+        transport_b = ASGITransport(app=app)
+        async with (
+            AsyncClient(transport=transport_a, base_url="http://testserver") as client_a,
+            AsyncClient(transport=transport_b, base_url="http://testserver") as client_b,
+        ):
+            resp_a, resp_b = await asyncio.gather(
+                client_a.post(f"/api/reviews/{created_review_id}/approve"),
+                client_b.post(f"/api/reviews/{created_review_id}/approve"),
+            )
+
+        assert sorted([resp_a.status_code, resp_b.status_code]) == [200, 409]
+        winner = resp_a if resp_a.status_code == 200 else resp_b
+        assert winner.json()["status"] == "approved"
+        assert winner.json()["resolved_at"] is not None
+
+        async with AsyncSessionLocal() as session:
+            row = (
+                await session.execute(
+                    text("SELECT status, resolved_at FROM manual_reviews WHERE id = :id"),
+                    {"id": created_review_id},
+                )
+            ).one()
+            assert row.status == "approved"
+            assert row.resolved_at is not None
+
+    finally:
+        if created_review_id is not None:
+            async with AsyncSessionLocal() as session:
+                async with session.begin():
+                    await session.execute(
+                        text("DELETE FROM manual_reviews WHERE id = :id"),
+                        {"id": created_review_id},
+                    )
+
+
+async def test_concurrent_duplicate_proposals_create_single_row() -> None:
+    created_review_ids: set[int] = set()
+
+    try:
+        payload = {
+            "order_id": 1006,
+            "reason": "Concurrency race check for simultaneous review proposals.",
+        }
+        transports = [ASGITransport(app=app) for _ in range(3)]
+        async with (
+            AsyncClient(transport=transports[0], base_url="http://testserver") as c1,
+            AsyncClient(transport=transports[1], base_url="http://testserver") as c2,
+            AsyncClient(transport=transports[2], base_url="http://testserver") as c3,
+        ):
+            responses = await asyncio.gather(
+                c1.post("/api/reviews/propose", json=payload),
+                c2.post("/api/reviews/propose", json=payload),
+                c3.post("/api/reviews/propose", json=payload),
+            )
+
+        assert all(r.status_code == 201 for r in responses)
+        bodies = [r.json() for r in responses]
+        created_review_ids = {body["review"]["id"] for body in bodies}
+        assert len(created_review_ids) == 1
+        assert sum(1 for body in bodies if not body["already_existed"]) == 1
+        assert sum(1 for body in bodies if body["already_existed"]) == 2
+
+        async with AsyncSessionLocal() as session:
+            count = (
+                await session.execute(
+                    text(
+                        "SELECT COUNT(*) FROM manual_reviews "
+                        "WHERE order_id = 1006 AND status = 'proposed'"
+                    )
+                )
+            ).scalar_one()
+            assert count == 1
+
+    finally:
+        if created_review_ids:
+            async with AsyncSessionLocal() as session:
+                async with session.begin():
+                    await session.execute(
+                        text("DELETE FROM manual_reviews WHERE id = ANY(:ids)"),
+                        {"ids": list(created_review_ids)},
+                    )
+
+
+def _make_fake_request(xff: str | None = None, client_host: str = "127.0.0.1") -> Request:
+    headers: list[tuple[bytes, bytes]] = []
+    if xff is not None:
+        headers.append((b"x-forwarded-for", xff.encode("latin-1")))
+    scope = {
+        "type": "http",
+        "method": "POST",
+        "path": "/api/copilot/ask",
+        "headers": headers,
+        "client": (client_host, 12345),
+    }
+    return Request(scope)
+
+
+async def test_rate_limiter_resists_xff_spoofing_and_enforces_global_cap(
+    client: AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    limiter = SlidingWindowRateLimiter(
+        name="Copilot",
+        per_ip_max=2,
+        per_ip_window_sec=60.0,
+        global_max=3,
+        global_window_sec=3600.0,
+        trusted_proxies=1,
+    )
+
+    # Rotating spoofed leftmost XFF entries still maps to proxy-appended rightmost IP 203.0.113.5
+    limiter.check(_make_fake_request("1.1.1.1, 203.0.113.5"))
+    limiter.check(_make_fake_request("2.2.2.2, 203.0.113.5"))
+    with pytest.raises(HTTPException) as exc_info:
+        limiter.check(_make_fake_request("3.3.3.3, 203.0.113.5"))
+    assert exc_info.value.status_code == 429
+
+    # A different rightmost IP succeeds until global_max (3) is reached, then blocks all IPs
+    limiter.check(_make_fake_request("198.51.100.9"))
+    with pytest.raises(HTTPException) as global_exc:
+        limiter.check(_make_fake_request("198.51.100.10"))
+    assert global_exc.value.status_code == 429
+    assert "global" in str(global_exc.value.detail).lower()
+
+    # Verify public review write endpoint also enforces rate limiting despite XFF spoofing
+    monkeypatch.setattr(review_write_rate_limiter, "per_ip_max", 2)
+    payload = {"order_id": 999999, "reason": "Rate-limit enforcement check."}
+    r1 = await client.post(
+        "/api/reviews/propose",
+        json=payload,
+        headers={"X-Forwarded-For": "10.0.0.1, 192.0.2.44"},
+    )
+    r2 = await client.post(
+        "/api/reviews/propose",
+        json=payload,
+        headers={"X-Forwarded-For": "10.0.0.2, 192.0.2.44"},
+    )
+    r3 = await client.post(
+        "/api/reviews/propose",
+        json=payload,
+        headers={"X-Forwarded-For": "10.0.0.3, 192.0.2.44"},
+    )
+    assert r1.status_code == 404
+    assert r2.status_code == 404
+    assert r3.status_code == 429

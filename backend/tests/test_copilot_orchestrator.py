@@ -5,8 +5,10 @@ import pytest
 from httpx import AsyncClient
 from sqlalchemy import text
 
+from app.copilot import tools as copilot_tools
 from app.copilot.orchestrator import run_copilot_turn
 from app.copilot.tools import execute_copilot_tool
+from app.core import database as core_database
 from app.core.database import AsyncSessionLocal
 from app.services import ops_queries
 
@@ -201,3 +203,87 @@ async def test_copilot_tool_reports_total_count_and_truncated_flag(
     assert stock_outcome.payload["returned_count"] == 5
     assert stock_outcome.payload["truncated"] is True
     assert len(stock_outcome.payload["items"]) == 5
+
+
+async def test_statement_timeout_is_caught_sanitized_and_audited(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    created_audit_id: int | None = None
+    monkeypatch.setattr(core_database.settings, "db_statement_timeout_ms", 50)
+
+    async def slow_discrepancies_query(session: Any, **_kwargs: Any) -> tuple[list[Any], int]:
+        await session.execute(text("SELECT pg_sleep(0.25)"))
+        return [], 0
+
+    monkeypatch.setattr(
+        copilot_tools,
+        "fetch_payment_discrepancies_with_total",
+        slow_discrepancies_query,
+    )
+
+    scripted = ScriptedInteractionsAPI(
+        [
+            FakeInteraction(
+                id="timeout_hop_1",
+                steps=[
+                    FakeFunctionCallStep(
+                        id="call_timeout",
+                        name="get_payment_discrepancies",
+                        arguments={"channel": "noon"},
+                    )
+                ],
+            ),
+            FakeInteraction(
+                id="timeout_hop_2",
+                steps=[],
+                output_text=(
+                    "The payment discrepancies query timed out under our read-only safety limit. "
+                    "Try narrowing the channel or lookback window."
+                ),
+            ),
+        ]
+    )
+
+    try:
+        res = await run_copilot_turn(
+            question="Show Noon payment discrepancies",
+            interactions_api=scripted,
+        )
+        created_audit_id = res.audit_log_id
+
+        assert len(res.tool_traces) == 1
+        trace = res.tool_traces[0]
+        assert trace.is_error is True
+        err_lower = (trace.error_message or "").lower()
+        assert "timed out" in err_lower
+        assert "pg_sleep" not in err_lower
+        assert "select" not in err_lower
+        assert "pg_sleep" not in str(trace.result_preview).lower()
+
+        # Verify hop 2 received a sanitized error result without raw SQL
+        hop2_input = scripted.calls[1]["input"][0]
+        assert hop2_input["is_error"] is True
+        hop2_text = hop2_input["result"][0]["text"].lower()
+        assert "timed out" in hop2_text
+        assert "pg_sleep" not in hop2_text
+
+        # Verify audit log was still persisted even though the DB tool timed out
+        async with AsyncSessionLocal() as session:
+            row = (
+                await session.execute(
+                    text("SELECT tools_called FROM copilot_audit_logs WHERE id = :id"),
+                    {"id": created_audit_id},
+                )
+            ).one()
+            assert len(row.tools_called) == 1
+            assert row.tools_called[0]["tool"] == "get_payment_discrepancies"
+            assert row.tools_called[0]["is_error"] is True
+
+    finally:
+        if created_audit_id is not None:
+            async with AsyncSessionLocal() as session:
+                async with session.begin():
+                    await session.execute(
+                        text("DELETE FROM copilot_audit_logs WHERE id = :id"),
+                        {"id": created_audit_id},
+                    )
