@@ -1,11 +1,13 @@
+import logging
 import time
 from dataclasses import dataclass
 from datetime import date
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from sqlalchemy.exc import SQLAlchemyError
 
-from app.core.database import AsyncSessionLocal, get_readonly_db
+from app.core.database import AsyncSessionLocal, readonly_session
 from app.core.exceptions import AppError
 from app.schemas.copilot import ToolTraceStep
 from app.schemas.ops import ChannelType
@@ -189,6 +191,44 @@ class ProposeReviewArgs(BaseModel):
         return value
 
 
+logger = logging.getLogger(__name__)
+
+
+def _sanitize_db_error(exc: SQLAlchemyError) -> str:
+    """
+    Convert raw SQLAlchemy/PostgreSQL exceptions into safe, operator-friendly error
+    messages so raw SQL statements, table schemas, or driver internals never leak to
+    the LLM or HTTP caller.
+    """
+    candidates = [
+        getattr(exc, "orig", None),
+        getattr(getattr(exc, "orig", None), "__cause__", None),
+        getattr(exc, "__cause__", None),
+    ]
+    for candidate in candidates:
+        if candidate is None:
+            continue
+        sqlstate = getattr(candidate, "sqlstate", None) or getattr(candidate, "pgcode", None)
+        if sqlstate == "57014":
+            return (
+                "Database query timed out under the read-only statement timeout guardrail. "
+                "Please narrow the filters and try again."
+            )
+
+    raw_lower = str(exc).lower()
+    if (
+        "statement timeout" in raw_lower
+        or "querycanceled" in raw_lower
+        or "canceling statement" in raw_lower
+    ):
+        return (
+            "Database query timed out under the read-only statement timeout guardrail. "
+            "Please narrow the filters and try again."
+        )
+
+    return "Database query failed while executing this tool. Please try again shortly."
+
+
 @dataclass
 class ToolDispatchOutcome:
     payload: dict[str, Any]
@@ -212,7 +252,7 @@ async def execute_copilot_tool(
     try:
         if tool_name == "get_payment_discrepancies":
             parsed = PaymentDiscrepanciesArgs.model_validate(args_dict)
-            async for session in get_readonly_db():
+            async with readonly_session() as session:
                 items, total_count = await fetch_payment_discrepancies_with_total(
                     session,
                     channel=parsed.channel,
@@ -237,7 +277,7 @@ async def execute_copilot_tool(
 
         elif tool_name == "get_delayed_orders":
             parsed_delay = DelayedOrdersArgs.model_validate(args_dict)
-            async for session in get_readonly_db():
+            async with readonly_session() as session:
                 delay_res = await fetch_delayed_orders(
                     session,
                     channel=parsed_delay.channel,
@@ -265,7 +305,7 @@ async def execute_copilot_tool(
 
         elif tool_name == "get_low_stock_items":
             parsed_stock = LowStockArgs.model_validate(args_dict)
-            async for session in get_readonly_db():
+            async with readonly_session() as session:
                 stock_items, total_count = await fetch_low_stock_items_with_total(
                     session,
                     category=parsed_stock.category,
@@ -290,7 +330,7 @@ async def execute_copilot_tool(
 
         elif tool_name == "get_daily_ops_summary":
             parsed_sum = DailySummaryArgs.model_validate(args_dict)
-            async for session in get_readonly_db():
+            async with readonly_session() as session:
                 summary = await fetch_daily_ops_summary(
                     session,
                     target_date=parsed_sum.target_date,
@@ -349,6 +389,23 @@ async def execute_copilot_tool(
             rows_returned=0,
             is_error=True,
             error_message=err_msg,
+            result_preview=err_payload,
+        )
+        return ToolDispatchOutcome(payload=err_payload, trace=trace, proposed_review=None)
+
+    except SQLAlchemyError as exc:
+        elapsed_ms = max(1, round((time.perf_counter() - started) * 1000))
+        logger.exception("Database error while executing copilot tool '%s'", tool_name)
+        safe_msg = _sanitize_db_error(exc)
+        err_payload = {"error": safe_msg}
+        trace = ToolTraceStep(
+            step=step_number,
+            tool_name=tool_name,
+            arguments=args_dict,
+            latency_ms=elapsed_ms,
+            rows_returned=0,
+            is_error=True,
+            error_message=safe_msg,
             result_preview=err_payload,
         )
         return ToolDispatchOutcome(payload=err_payload, trace=trace, proposed_review=None)

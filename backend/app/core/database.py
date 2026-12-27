@@ -1,4 +1,5 @@
 from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import (
@@ -44,10 +45,11 @@ async def get_db() -> AsyncIterator[AsyncSession]:
             raise
 
 
-async def get_readonly_db() -> AsyncIterator[AsyncSession]:
+@asynccontextmanager
+async def readonly_session() -> AsyncIterator[AsyncSession]:
     """
-    Database-enforced read-only session with transaction-scoped statement_timeout.
-    Used by all read-only AI Copilot SQL tools so queries can never mutate state or hang.
+    Transaction-scoped read-only AsyncSession with statement_timeout.
+    Preferred context manager (`async with readonly_session()`) for internal services and AI tools.
     """
     timeout_ms = int(settings.db_statement_timeout_ms)
     async with AsyncSessionLocal() as session:
@@ -55,3 +57,9 @@ async def get_readonly_db() -> AsyncIterator[AsyncSession]:
             await session.execute(text("SET LOCAL TRANSACTION READ ONLY"))
             await session.execute(text(f"SET LOCAL statement_timeout = '{timeout_ms}ms'"))
             yield session
+
+
+async def get_readonly_db() -> AsyncIterator[AsyncSession]:
+    """FastAPI dependency delegating to `readonly_session()`."""
+    async with readonly_session() as session:
+        yield session
