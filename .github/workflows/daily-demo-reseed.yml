@@ -23,15 +23,14 @@ jobs:
 
       - name: Validate database secret
         env:
-          SUPABASE_DATABASE_URL: ${{ secrets.SUPABASE_DATABASE_URL }}
+          TARGET_DATABASE_URL: ${{ secrets.SUPABASE_DATABASE_URL || secrets.DATABASE_URL }}
         run: |
-          if [ -z "$SUPABASE_DATABASE_URL" ]; then
-            echo "Error: SUPABASE_DATABASE_URL repository secret is not set."
-            echo "Add it under Settings -> Secrets and variables -> Actions."
+          if [ -z "$TARGET_DATABASE_URL" ]; then
+            echo "Error: Set SUPABASE_DATABASE_URL (or DATABASE_URL) under Settings -> Secrets and variables -> Actions."
             exit 1
           fi
-          if echo "$SUPABASE_DATABASE_URL" | grep -Eq "@db\.[^/]+\.supabase\.co"; then
-            echo "Error: SUPABASE_DATABASE_URL points to the IPv6-only direct host (db.*.supabase.co)."
+          if echo "$TARGET_DATABASE_URL" | grep -Eq "@db\.[^/]+\.supabase\.co"; then
+            echo "Error: Database URL points to the IPv6-only direct host (db.*.supabase.co)."
             echo "GitHub Actions runners are IPv4-only. Use the Supabase Session Pooler URI"
             echo "(aws-0-<region>.pooler.supabase.com:5432) instead."
             exit 1
@@ -49,7 +48,7 @@ jobs:
 
       - name: Apply migrations and reseed demo data
         env:
-          DATABASE_URL: ${{ secrets.SUPABASE_DATABASE_URL }}
+          DATABASE_URL: ${{ secrets.SUPABASE_DATABASE_URL || secrets.DATABASE_URL }}
         run: |
           alembic upgrade head
           python -m scripts.seed
