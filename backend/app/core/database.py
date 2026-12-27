@@ -13,17 +13,22 @@ from app.core.config import get_settings
 
 settings = get_settings()
 
-_connect_args: dict[str, object] = {}
-if "pooler.supabase.com" in settings.database_url:
-    # Supavisor transaction/session poolers require disabling asyncpg prepared statement cache
-    _connect_args["statement_cache_size"] = 0
+
+def build_async_connect_args(database_url: str) -> dict[str, object]:
+    """Return asyncpg connect_args required for Supabase Supavisor poolers."""
+    connect_args: dict[str, object] = {}
+    if "pooler.supabase.com" in database_url:
+        # Supavisor transaction/session poolers require disabling asyncpg prepared statement cache
+        connect_args["statement_cache_size"] = 0
+    return connect_args
+
 
 engine: AsyncEngine = create_async_engine(
     settings.database_url,
     pool_pre_ping=True,
     pool_size=5,
     max_overflow=10,
-    connect_args=_connect_args,
+    connect_args=build_async_connect_args(settings.database_url),
     echo=False,
 )
 

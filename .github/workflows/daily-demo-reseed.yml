@@ -2,8 +2,8 @@ name: Daily Demo Database Reseed
 
 on:
   schedule:
-    # Runs daily at 00:05 UTC so "Today's Orders", 14-day trends, and SLA timers stay fresh
-    - cron: "5 0 * * *"
+    # Runs daily at 00:17 UTC (off-peak minute) so today's KPIs, trends, and SLA timers stay fresh
+    - cron: "17 0 * * *"
   workflow_dispatch:
 
 concurrency:
@@ -28,6 +28,12 @@ jobs:
           if [ -z "$SUPABASE_DATABASE_URL" ]; then
             echo "Error: SUPABASE_DATABASE_URL repository secret is not set."
             echo "Add it under Settings -> Secrets and variables -> Actions."
+            exit 1
+          fi
+          if echo "$SUPABASE_DATABASE_URL" | grep -Eq "@db\.[^/]+\.supabase\.co"; then
+            echo "Error: SUPABASE_DATABASE_URL points to the IPv6-only direct host (db.*.supabase.co)."
+            echo "GitHub Actions runners are IPv4-only. Use the Supabase Session Pooler URI"
+            echo "(aws-0-<region>.pooler.supabase.com:5432) instead."
             exit 1
           fi
 

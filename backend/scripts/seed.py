@@ -433,7 +433,7 @@ async def seed_database(*, dispose_engine: bool = True) -> None:
                             amount=total_amount,
                             status="failed",
                             method="card",
-                            created_at=created_at + timedelta(seconds=8),
+                            created_at=min(now, created_at + timedelta(seconds=8)),
                         )
                     )
 
@@ -442,7 +442,10 @@ async def seed_database(*, dispose_engine: bool = True) -> None:
                         amount=total_amount,
                         status="captured",
                         method=method,
-                        created_at=created_at + timedelta(minutes=2 if method == "card" else 180),
+                        created_at=min(
+                            now,
+                            created_at + timedelta(minutes=2 if method == "card" else 180),
+                        ),
                     )
                 )
                 session.add(order)
@@ -488,13 +491,13 @@ async def seed_database(*, dispose_engine: bool = True) -> None:
                             amount=total_amount,
                             status="captured",
                             method="card",
-                            created_at=created_at + timedelta(seconds=12),
+                            created_at=min(now, created_at + timedelta(seconds=12)),
                         ),
                         Payment(
                             amount=total_amount,
                             status="captured",
                             method="card",
-                            created_at=created_at + timedelta(seconds=47),
+                            created_at=min(now, created_at + timedelta(seconds=47)),
                         ),
                     ],
                 )
@@ -538,7 +541,7 @@ async def seed_database(*, dispose_engine: bool = True) -> None:
                             amount=captured_amount,
                             status="captured",
                             method="card",
-                            created_at=created_at + timedelta(seconds=20),
+                            created_at=min(now, created_at + timedelta(seconds=20)),
                         )
                     ],
                 )
@@ -570,7 +573,7 @@ async def seed_database(*, dispose_engine: bool = True) -> None:
                             amount=total_amount,
                             status="failed",
                             method="card",
-                            created_at=created_at + timedelta(seconds=15),
+                            created_at=min(now, created_at + timedelta(seconds=15)),
                         )
                     ]
                 else:
@@ -580,7 +583,7 @@ async def seed_database(*, dispose_engine: bool = True) -> None:
                             amount=total_amount,
                             status="pending",
                             method="cod",
-                            created_at=created_at + timedelta(minutes=5),
+                            created_at=min(now, created_at + timedelta(minutes=5)),
                         )
                     ]
 
@@ -626,7 +629,7 @@ async def seed_database(*, dispose_engine: bool = True) -> None:
                             amount=total_amount,
                             status="refunded",
                             method="card",
-                            created_at=created_at + timedelta(minutes=35),
+                            created_at=min(now, created_at + timedelta(minutes=35)),
                         )
                     ],
                 )
@@ -662,12 +665,12 @@ async def seed_database(*, dispose_engine: bool = True) -> None:
                 ("address_verification", "website", None, 4),
             ]
 
-            for idx, (reason, channel, forced_sku, hours_overdue) in enumerate(delay_plan):
-                # Last 4 short-overdue orders were placed earlier today with express SLA
+            for reason, channel, forced_sku, hours_overdue in delay_plan:
+                # Short-overdue orders placed earlier today when >= 8h into the UTC day
                 is_today = hours_overdue <= 6 and (now - today_start) >= timedelta(hours=8)
                 sla_deadline = now - timedelta(hours=hours_overdue)
                 created_at = (
-                    today_start + timedelta(minutes=30 * idx)
+                    sla_deadline - timedelta(hours=2)
                     if is_today
                     else sla_deadline - timedelta(hours=rng.randint(18, 30))
                 )
@@ -712,7 +715,7 @@ async def seed_database(*, dispose_engine: bool = True) -> None:
                         f"{duplicate_orders[0].total_amount} on {duplicate_orders[0].channel}."
                     ),
                     status="proposed",
-                    created_at=now - timedelta(minutes=42),
+                    created_at=max(duplicate_orders[0].created_at, now - timedelta(minutes=42)),
                     resolved_at=None,
                 ),
                 ManualReview(

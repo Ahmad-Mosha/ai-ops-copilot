@@ -6,7 +6,7 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy import text
 from starlette.requests import Request
 
-from app.core.database import AsyncSessionLocal, readonly_session
+from app.core.database import AsyncSessionLocal, build_async_connect_args, readonly_session
 from app.core.rate_limit import SlidingWindowRateLimiter, review_write_rate_limiter
 from app.main import app
 from app.services.ops_queries import (
@@ -412,3 +412,30 @@ async def test_rate_limiter_resists_xff_spoofing_and_enforces_global_cap(
     assert r1.status_code == 404
     assert r2.status_code == 404
     assert r3.status_code == 429
+
+
+async def test_seed_timestamps_and_supabase_pooler_connect_args() -> None:
+    assert build_async_connect_args("postgresql+asyncpg://u:p@localhost:5432/db") == {}
+    assert build_async_connect_args(
+        "postgresql+asyncpg://postgres.ref:pw@aws-0-eu-central-1.pooler.supabase.com:5432/postgres"
+    ) == {"statement_cache_size": 0}
+
+    async with readonly_session() as session:
+        future_orders = (
+            await session.execute(text("SELECT COUNT(*) FROM orders WHERE created_at > NOW()"))
+        ).scalar_one()
+        future_payments = (
+            await session.execute(text("SELECT COUNT(*) FROM payments WHERE created_at > NOW()"))
+        ).scalar_one()
+        impossible_sla = (
+            await session.execute(
+                text(
+                    "SELECT COUNT(*) FROM orders "
+                    "WHERE delay_reason IS NOT NULL AND created_at >= sla_deadline"
+                )
+            )
+        ).scalar_one()
+
+    assert future_orders == 0
+    assert future_payments == 0
+    assert impossible_sla == 0
